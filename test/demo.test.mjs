@@ -56,16 +56,16 @@ test('le nettoyage efface les vieilles démos seulement', async () => {
   assert.equal((await get({ id })).s, 200);
 });
 
-test('le ruban de tampons tient dans la bande et reste lisible pour toutes les couleurs', async () => {
+test('les tampons tiennent dans la bande et restent lisibles pour toutes les couleurs', async () => {
   const { png, strip } = await import('../netlify/lib/dessin.mjs');
   for (const H of [122, 144]) for (let goal = 2; goal <= 20; goal++) for (const st of [0, 1, goal]) {
-    const svg = strip({ type: 'café', bg: '#2206b1', goal }, st, H);
+    const svg = strip({ type: 'café', bg: '#005d1d', goal }, st, H);
     assert.doesNotMatch(svg, /NaN|var\(/);
     const ronds = [...svg.matchAll(/<circle cx="([\d.-]+)" cy="([\d.-]+)" r="([\d.]+)"/g)].map(m => m.slice(1).map(Number));
     assert.equal(ronds.length, goal);
     for (const [x, y, r] of ronds) assert.ok(x - r >= 0 && x + r <= 375 && y - r >= 0 && y + r <= H);
   }
-  assert.equal(png(strip({ type: 'café', bg: '#2206b1', goal: 10 }, 4), 375).subarray(1, 4).toString(), 'PNG');
+  assert.equal(png(strip({ type: 'café', bg: '#005d1d', goal: 10 }, 4), 375).subarray(1, 4).toString(), 'PNG');
   const lum = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255).map(v => (v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)).reduce((t, v, i) => t + v * [.2126, .7152, .0722][i], 0);
   let min = 21, pire;
   for (let n = 0; n < 4096; n++) {
