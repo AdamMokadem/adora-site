@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8"><title>Adora, démo pour commerçants</title>
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#ede9dd"><meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f4fafa"><meta name="robots" content="noindex">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/demo/demo.css"></head><body>
 <main><svg class="logo" viewBox="0 0 3408 1115" role="img" aria-label="Adora"><use href="/logo.svg#mot"/></svg><div id="vue"></div><p class="err" role="alert"></p></main>
 <div class="onglets" hidden><button data-v="qr">QR code</button><button data-v="caisse">Caisse</button><button data-v="message">Message</button></div>
@@ -19,7 +19,7 @@ const here = () => new Promise((ok, no) => navigator.geolocation.getCurrentPosit
 function setup() {
   $('.onglets').hidden = true;
   vue(`<h1>Créez la carte de votre commerce</h1><form id="f" style="display:grid;gap:16px"><label>Nom du commerce<input name="shop" maxlength="28" required autocomplete="off"></label>
-  <div class="deux"><label>Activité<select name="type">${Object.keys(ICONS).map(t => `<option value="${t}">${t[0].toUpperCase() + t.slice(1)}</option>`).join('')}</select></label><label>Couleur<input type="color" name="bg" value="#005d1d"></label></div>
+  <div class="deux"><label>Activité<select name="type">${Object.keys(ICONS).map(t => `<option value="${t}">${t[0].toUpperCase() + t.slice(1)}</option>`).join('')}</select></label><label>Couleur<input type="color" name="bg" value="#123b46"></label></div>
   <div class="deux"><label>Tampons<input name="goal" type="number" min="2" max="20" value="5" inputmode="numeric" required></label><label>Récompense<input name="gift" maxlength="40" value="Un café offert" required></label></div>
   <label id="pres" class="case" hidden><input type="checkbox" name="pres"><span>Proposer la carte sur l’écran verrouillé près d’ici. Utilise la position de cet appareil.</span></label>
   <div id="apercu"></div><button class="go">Créer la carte</button></form><p class="petit">Démonstration : tout est effacé après 7 jours. N’entrez pas d’informations personnelles.</p>`);

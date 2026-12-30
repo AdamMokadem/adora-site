@@ -8,21 +8,21 @@ globalThis.ICONS = {
   autre: '<path d="M12 1.5l3.2 6.8 7.3.9-5.4 5.1 1.4 7.4L12 18l-6.5 3.7 1.4-7.4L1.5 9.2l7.3-.9z" fill="currentColor"/>',
 };
 const rvb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
-// Texte vert nuit ou blanc selon la clarté du fond
-globalThis.ink = c => (clair(c) ? '#0a2f0d' : '#ffffff');
+// Texte bleu pétrole ou blanc selon la clarté du fond
+globalThis.ink = c => (clair(c) ? '#123b46' : '#ffffff');
 const lum = c => rvb(c).map(v => (v <= 10 ? v / 3294.6 : ((v / 255 + .055) / 1.055) ** 2.4)).reduce((t, v, i) => t + v * [.2126, .7152, .0722][i], 0);
 // Au-delà, le blanc ne se lit plus sur ce fond
 const clair = c => lum(c) > .3;
 const contraste = (a, b) => { const [x, y] = [lum(a), lum(b)]; return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
-// Seconde couleur de la carte, tirée de celle du commerce : sa voisine côté jaune, le vert Adora donne le vert tendre.
+// Seconde couleur de la carte, tirée de celle du commerce : une voisine plus claire, le bleu pétrole Adora donne la menthe.
 // On l'éclaircit ou on l'assombrit jusqu'à ce que les tampons se voient bien (contraste de 4 si possible).
 globalThis.accent = c => {
   const [r, g, b] = rvb(c).map(v => v / 255), max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min, l = (max + min) / 2;
   const h = d && 60 * (max === r ? (g - b) / d : max === g ? 2 + (b - r) / d : 4 + (r - g) / d), sombre = clair(c);
-  const jaune = (60 - h + 540) % 360 - 180, tour = sombre ? -60 * Math.sign(jaune) : Math.max(-60, Math.min(60, jaune));
-  const s = d && .71 * d / (1 - Math.abs(2 * l - 1)), pas = h + tour + 360;
+  const jaune = (60 - h + 540) % 360 - 180, tour = (sombre ? -20 : 20) * Math.sign(jaune);
+  const s = d && .88 * d / (1 - Math.abs(2 * l - 1)), pas = h + tour + 360;
   const teinte = L => '#' + [0, 8, 4].map(n => { const k = (n + pas / 30) % 12; return Math.round(255 * (L - s * Math.min(L, 1 - L) * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); }).join('');
-  let L = sombre ? .22 : .85 - .55 * s;
+  let L = sombre ? .22 : .85 - .33 * s;
   while (contraste(c, teinte(L)) < 4 && L > .05 && L < .97) L += sombre ? -.02 : .02;
   return teinte(L);
 };
