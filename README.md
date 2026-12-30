@@ -3,8 +3,13 @@
 Site vitrine d'Adora, la carte de fidélité dans Apple Wallet et Google Wallet.
 
 - `site/` : les pages publiées (`index.html`, `aide.html`, `mentions-legales.html`), le style et les polices.
-- `site/demo/` : la démo à deux téléphones (`/demo/` pour la caisse, `carte.html` pour le client). `qrcode.js` (MIT) dessine les QR codes et `jsqr.js` (Apache 2.0) les lit.
-- `netlify/functions/` : `demo.mjs` garde les cartes de la démo, `demo-nettoyage.mjs` les efface après 7 jours.
+- `site/commerce/` : l'espace d'un vrai commerçant (caisse, QR code, messages, réglages, équipe, guide). `site/gestion/` : la page d'Adora pour créer, mettre en pause ou supprimer un commerce.
+- `site/carte/` : la carte du client, pour les vrais commerces et la démo.
+- `site/demo/` : la démo à deux téléphones (`/demo/`). `qrcode.js` (MIT) dessine les QR codes et `jsqr.js` (Apache 2.0) les lit.
+- `netlify/functions/` : `demo.mjs` garde les cartes de la démo, `demo-nettoyage.mjs` les efface après 7 jours et copie chaque jour les vrais commerces (copies gardées 14 jours).
+- `netlify/functions/acces.mjs` (connexion, invitations, nouveaux clients), `commerce.mjs` (l'espace commerçant) et `gestion.mjs` (la page de gestion). Les règles des tampons sont dans `netlify/lib/caisse.mjs`, communes avec la démo.
+- Données des vrais commerces : une fiche par commerce dans Netlify Blobs, à Francfort. Les aperçus de pull request ont leurs propres fiches, séparées de la production.
+- Clé de gestion : seule son empreinte est dans `netlify/lib/acces.mjs`. Pour la changer, tirer 32 octets au hasard et remplacer l'empreinte.
 - `netlify/functions/wallet.mjs` : la vraie carte Apple Wallet (fichier `.pkpass` et mises à jour). Elle s'active quand `APPLE_CERT` et `APPLE_KEY` sont réglés dans Netlify. Ce dépôt est public : ne jamais y mettre de certificat ni de clé.
 - `netlify/functions/google.mjs` : la carte Google Wallet. Elle s'active quand `conf` est rempli dans `netlify/lib/google.mjs` et que la clé du compte de service a été envoyée une fois sur `/demo/google.html`.
 - `netlify.toml` : indique à Netlify de publier `site/` et d'installer les dépendances des fonctions.

@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { start } from './serveur.mjs';
+import { conf, empreinte } from '../netlify/lib/acces.mjs';
 
 // Faux certificats et faux serveur de notifications : seul Apple peut fournir les vrais
 const dir = mkdtempSync(join(tmpdir(), 'pass-')), f = n => join(dir, n), ssl = (...a) => execFileSync('openssl', a, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -59,6 +60,26 @@ test('la carte signée s’ajoute, se met à jour et prévient l’iPhone', asyn
   reply = 410; await post({ a: 'message', id, key, m: 'Bonjour' }); reply = 200;
   await post({ a: 'message', id, key, m: 'Encore' }); assert.equal(pushes.length, 2);
   assert.equal((await real(one, { method: 'DELETE', headers: auth })).status, 200);
+  assert.equal((await real(reg)).status, 204);
+});
+test('la carte d’un vrai commerce n’expire pas, porte ses coordonnées et suit ses réglages', async () => {
+  conf.gestion = empreinte('cle');
+  const j = async (path, b, headers = {}) => { const r = await real(srv.url + path, { method: 'POST', headers, body: JSON.stringify(b) }); return { cookie: r.headers.get('set-cookie')?.split(';')[0], ...(await r.json()) }; };
+  const { id, t } = await j('/api/gestion', { a: 'creer', shop: 'Test' }, { 'x-cle': 'cle' }), { cookie } = await j('/api/acces', { a: 'activer', id, t, email: 'a@b.fr', mdp: 'croissant-beurre' });
+  const regle = { a: 'reglages', shop: 'Test', type: 'café', bg: '#112233', goal: 5, gift: 'Un café', contact: '1 rue X' };
+  await j('/api/commerce', regle, { cookie });
+  const { c } = await j('/api/acces', { a: 'rejoindre', id });
+  let p = await open(await real(`${srv.url}/api/wallet/carte?id=${id}&c=${c}`));
+  assert.equal(p.expirationDate, undefined);
+  assert.equal(p.storeCard.backFields.find(f => f.key === 'contact').value, '1 rue X');
+  const auth = { authorization: 'ApplePass ' + p.authenticationToken }, reg = `${p.webServiceURL}/v1/devices/vrai/registrations/${TYPE}`;
+  await real(`${reg}/${p.serialNumber}`, { method: 'POST', headers: auth, body: '{"pushToken":"ef"}' });
+  pushes.length = 0;
+  await j('/api/commerce', { ...regle, goal: 8 }, { cookie });
+  assert.deepEqual(pushes, [['/3/device/ef', TYPE]]);
+  p = await open(await real(`${p.webServiceURL}/v1/passes/${TYPE}/${p.serialNumber}`, { headers: auth }));
+  assert.equal(p.storeCard.headerFields[0].value, '0/8');
+  await j('/api/commerce', { a: 'effacer', c }, { cookie });
   assert.equal((await real(reg)).status, 204);
 });
 test('une panne d’Apple ne bloque pas la caisse', async () => {

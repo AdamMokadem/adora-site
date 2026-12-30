@@ -1,0 +1,17 @@
+{
+  "id": "/commerce/",
+  "name": "Adora",
+  "short_name": "Adora",
+  "description": "La caisse et les cartes de fidélité de votre commerce",
+  "lang": "fr",
+  "start_url": "/commerce/",
+  "scope": "/commerce/",
+  "display": "standalone",
+  "background_color": "#b9e8e3",
+  "theme_color": "#b9e8e3",
+  "icons": [
+    { "src": "icone-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icone-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icone-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

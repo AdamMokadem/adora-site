@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test test/demo.test.mjs test/wallet.test.mjs test/google.test.mjs"
+    "test": "node --test test/demo.test.mjs test/wallet.test.mjs test/google.test.mjs test/commerce.test.mjs"
   },
   "dependencies": {
     "@netlify/blobs": "11.1.15",

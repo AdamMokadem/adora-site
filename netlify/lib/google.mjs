@@ -3,7 +3,7 @@
 // elle est envoyée une fois sur /demo/google.html et gardée dans un stockage privé du site.
 import { createSign } from 'node:crypto';
 import { getStore } from '@netlify/blobs';
-import { read } from './fiches.mjs';
+import { estCommerce, read } from './fiches.mjs';
 
 // Ces deux identifiants sont publics. Seule une clé de CE compte est acceptée.
 export const conf = { issuer: '3388000000023282465', email: 'adora-345@adora-519313.iam.gserviceaccount.com' };
@@ -29,29 +29,46 @@ export async function client() {
   return { key, call };
 }
 
-export const classId = id => `${conf.issuer}.demo-${id}`;
+export const classId = id => `${conf.issuer}.${estCommerce(id) ? 'commerce' : 'demo'}-${id}`;
 export const objectId = (id, c) => `${conf.issuer}.carte-${id}.${c}`;
 export const image = (origin, id, type, more = '') => ({ sourceUri: { uri: `${origin}/api/google/image?id=${id}&t=${type}${more}` } });
 export const progress = (d, id, st, origin) => {
   const n = Math.min(st, d.goal);
-  return { loyaltyPoints: { label: 'Tampons', balance: { string: `${n}/${d.goal}` } }, heroImage: image(origin, id, 'bande', '&n=' + n) };
+  return { loyaltyPoints: { label: 'Tampons', balance: { string: `${n}/${d.goal}` } }, heroImage: image(origin, id, 'bande', `&n=${n}&v=${d.v ?? 0}`) };
 };
 
+export const classe = (d, id, origin) => ({ issuerName: d.shop, programName: 'Carte de fidélité', programLogo: image(origin, id, 'logo', '&v=' + (d.v ?? 0)), hexBackgroundColor: d.bg, reviewStatus: 'UNDER_REVIEW' });
+export const textes = d => ({ textModulesData: [{ id: 'cadeau', header: `Au bout de ${d.goal} tampons`, body: d.gift }, ...(d.contact ? [{ id: 'contact', header: d.shop, body: d.contact }] : [])] });
+
+const verifie = async (quoi, r) => { if (!r.ok) console.error('Google refuse', quoi, r.status, await r.text()); };
+// Google limite à 3 notifications par carte et par 24 h : au-delà, le message s'ajoute sans sonner
+async function dire(call, path, header, body, i) {
+  const say = messageType => call('POST', path + '/addMessage', { message: { id: 'm' + i, header, body, messageType } });
+  const r = await say('TEXT_AND_NOTIFY');
+  if (!r.ok) await verifie('le message', await say('TEXT'));
+}
 // Met à jour les cartes déjà dans Google Wallet. Un échec ne bloque pas la caisse.
-export async function push(id, cards, origin) {
+// `m` : message à tous, envoyé une seule fois sur la classe. `m` à null : réglages changés, sans notification.
+export async function push(id, cards, origin, m) {
   const all = Object.entries(cards).filter(([, card]) => card.g);
   if (!all.length || !await ready()) return;
   try {
     const d = await read(id), { call } = await client();
-    await Promise.all(all.map(async ([c, card]) => {
+    if (m) return await dire(call, 'loyaltyClass/' + classId(id), d.shop, m, Date.now());
+    if (m === null) await verifie('la classe', await call('PATCH', 'loyaltyClass/' + classId(id), classe(d, id, origin)));
+    for (let i = 0; i < all.length; i += 25) await Promise.all(all.slice(i, i + 25).map(async ([c, card]) => {
       const path = 'loyaltyObject/' + objectId(id, c);
-      const patched = await call('PATCH', path, progress(d, id, card.st, origin));
-      if (!patched.ok) return console.error('Google refuse la mise à jour', patched.status, await patched.text());
-      const say = messageType => call('POST', path + '/addMessage', { message: { id: 'm' + card.ev.i, header: d.shop, body: card.ev.m, messageType } });
-      // Google limite à 3 notifications par carte et par 24 h : au-delà, le message s'ajoute sans sonner
-      let r = await say('TEXT_AND_NOTIFY');
-      if (!r.ok) r = await say('TEXT');
-      if (!r.ok) console.error('Google refuse le message', r.status, await r.text());
+      await verifie('la mise à jour', await call('PATCH', path, { ...progress(d, id, card.st, origin), ...(m === null && textes(d)) }));
+      if (m !== null) await dire(call, path, d.shop, card.ev.m, card.ev.i);
     }));
+  } catch (e) { console.error('Google Wallet non mis à jour', e); }
+}
+// Le client ou le commerce est effacé : la carte ne sert plus
+export async function fermer(id, cards) {
+  const all = Object.entries(cards).filter(([, card]) => card.g);
+  if (!all.length || !await ready()) return;
+  try {
+    const { call } = await client();
+    for (let i = 0; i < all.length; i += 25) await Promise.all(all.slice(i, i + 25).map(async ([c]) => verifie('la fermeture', await call('PATCH', 'loyaltyObject/' + objectId(id, c), { state: 'EXPIRED' }))));
   } catch (e) { console.error('Google Wallet non mis à jour', e); }
 }

@@ -1,15 +1,13 @@
 // Carte Apple Wallet : le fichier .pkpass et le service que l'iPhone appelle pour rester à jour
 // https://developer.apple.com/documentation/walletpasses/adding-a-web-service-to-update-passes
-import { getStore } from '@netlify/blobs';
 import { PKPass } from 'passkit-generator';
 import { X509Certificate } from 'node:crypto';
 import '../../site/demo/icones.js';
-import { Refus, cardOf, read, update } from '../lib/fiches.mjs';
-import { creds, ready, serial, token } from '../lib/apple.mjs';
+import { Refus, cardOf, debut, estCommerce, read, update } from '../lib/fiches.mjs';
+import { creds, devices, ready, serial, token } from '../lib/apple.mjs';
 import { mark, png, strip } from '../lib/dessin.mjs';
 
 const { ink } = globalThis;
-const devices = () => getStore({ name: 'demo-appareils', consistency: 'strong' });
 
 let wwdr;
 async function authority(x509) {
@@ -29,24 +27,24 @@ function images(d, st) {
 
 async function pkpass(d, id, c, origin) {
   const card = cardOf(d, c), { cert, key, x509, type, team } = creds(), rgb = h => `rgb(${[1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)).join(',')})`;
-  const st = Math.min(card.st, d.goal), fg = rgb(ink(d.bg)), day = id.slice(0, 8).replace(/(....)(..)/, '$1-$2-');
+  const st = Math.min(card.st, d.goal), fg = rgb(ink(d.bg)), vrai = estCommerce(id), ne = vrai ? card.cree : debut(id);
   const pass = {
     formatVersion: 1, passTypeIdentifier: type, teamIdentifier: team, serialNumber: serial(id, c),
     organizationName: d.shop, logoText: d.shop, description: 'Carte de fidélité ' + d.shop,
     backgroundColor: rgb(d.bg), foregroundColor: fg, labelColor: fg,
     webServiceURL: origin + '/api/wallet', authenticationToken: token(d, c), sharingProhibited: true,
-    expirationDate: new Date(Date.parse(day) + 7 * 864e5).toISOString().replace(/\.\d+/, ''),
+    ...(!vrai && { expirationDate: new Date(ne + 7 * 864e5).toISOString().replace(/\.\d+/, '') }),
     barcodes: [{ format: 'PKBarcodeFormatQR', message: `adora:${id}:${c}`, messageEncoding: 'iso-8859-1' }],
     ...(d.lieu && { locations: [{ latitude: d.lieu.lat, longitude: d.lieu.lng, relevantText: 'Vous êtes tout près, passez nous voir !' }] }),
     storeCard: {
       headerFields: [{ key: 'tampons', label: 'TAMPONS', value: `${st}/${d.goal}` }],
       secondaryFields: [{ key: 'cadeau', label: st >= d.goal ? 'À RETIRER EN CAISSE' : `AU BOUT DE ${d.goal} TAMPONS`, value: d.gift }],
       // changeMessage fait apparaître la notification quand la valeur change
-      backFields: [{ key: 'nouvelle', label: 'Dernière nouvelle', value: card.ev?.m ?? 'Bienvenue !', changeMessage: '%@' }, { key: 'aide', label: 'Comment ça marche', value: 'Présentez cette carte en caisse à chaque passage. Carte de démonstration Adora, effacée après 7 jours.' }],
+      backFields: [{ key: 'nouvelle', label: 'Dernière nouvelle', value: card.ev?.m ?? 'Bienvenue !', changeMessage: '%@' }, { key: 'aide', label: 'Comment ça marche', value: 'Présentez cette carte en caisse à chaque passage.' + (vrai ? '' : ' Carte de démonstration Adora, effacée après 7 jours.') }, ...(vrai ? [{ key: 'contact', label: d.shop, value: d.contact }, { key: 'adora', label: 'Carte fournie par Adora', value: 'adoracompany.contact@proton.me\n06 17 92 31 87\n' + origin + '/mentions-legales.html' }] : [])],
     },
   };
   const file = new PKPass({ 'pass.json': Buffer.from(JSON.stringify(pass)), ...images(d, st) }, { wwdr: await authority(x509), signerCert: cert, signerKey: key });
-  return new Response(file.getAsBuffer(), { headers: { 'content-type': 'application/vnd.apple.pkpass', 'cache-control': 'no-store', 'last-modified': new Date(card.up ?? Date.parse(day)).toUTCString() } });
+  return new Response(file.getAsBuffer(), { headers: { 'content-type': 'application/vnd.apple.pkpass', 'cache-control': 'no-store', 'last-modified': new Date(card.up ?? ne).toUTCString() } });
 }
 
 const split = s => { const [id, c] = (s ?? '').split('.'); return { id, c }; };
