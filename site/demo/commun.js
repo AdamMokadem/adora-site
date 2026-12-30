@@ -3,10 +3,10 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const qr = t => { const q = qrcode(0, 'M'); q.addData(t); q.make(); return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); };
 const stamps = n => n + (n > 1 ? ' tampons' : ' tampon');
-function pass(shop, st, below = '', neuf) {
+function pass(shop, st, below = '', neuf, H = 144) {
   const n = Math.min(st, shop.goal), bg = esc(shop.bg), a = accent(shop.bg);
   return `<div class="carte" style="background:${bg};color:${ink(shop.bg)}"><div class="tete"><span class="rond" style="background:${a}">${dessin(shop.type, bg, a, 0, 0, 24)}</span><b>${esc(shop.shop)}</b><span>Tampons<b>${n}/${shop.goal}</b></span></div>
-  <div class="bande" role="img" aria-label="${stamps(n)} sur ${shop.goal}">${bande(shop, n, 375, 144, neuf)}</div>
+  <div class="bande" role="img" aria-label="${stamps(n)} sur ${shop.goal}">${bande(shop, n, 375, H, neuf)}</div>
   <p>${st >= shop.goal ? 'À retirer en caisse' : 'Au bout de ' + stamps(shop.goal)}<b>${esc(shop.gift)}</b></p>${below}</div>`;
 }
 async function api(body, get, key) {

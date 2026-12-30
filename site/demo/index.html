@@ -2,13 +2,15 @@
 <html lang="fr"><head><meta charset="utf-8"><title>Adora, démo pour commerçants</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f4fafa"><meta name="robots" content="noindex">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/demo/demo.css"></head><body>
-<main><svg class="logo" viewBox="0 0 3408 1115" role="img" aria-label="Adora"><use href="/logo.svg#mot"/></svg><div id="vue"></div><p class="err" role="alert"></p></main>
+<main><a class="retour" href="/" aria-label="Adora, retour au site"><svg class="logo" viewBox="0 0 3408 1115" aria-hidden="true"><use href="/logo.svg#mot"/></svg></a><div id="vue"></div><p class="err" role="alert"></p></main>
 <div class="onglets" hidden><button data-v="qr">QR code</button><button data-v="caisse">Caisse</button><button data-v="message">Message</button></div>
 <script src="/demo/qrcode.js"></script><script src="/demo/jsqr.js"></script><script src="/demo/icones.js"></script><script src="/demo/commun.js"></script>
 <script type="module">
 // Adresse : /demo/#<démo>.<clé du commerçant>
-let [id, key] = (location.hash.slice(1) || memo.get('demo') || '').split('.');
-let shop, cards = {}, view = 'qr', cur = null, stream = null, busy = false, note = '';
+// Depuis l'accueil : /demo/?nom=<commerce> ouvre la création avec ce nom
+const nom = new URLSearchParams(location.search).get('nom');
+let [id, key] = (location.hash.slice(1) || (nom === null && memo.get('demo')) || '').split('.');
+let shop, cards = {}, view = 'qr', cur = null, stream = null, busy = false, note = '', donnee = false;
 const vue = h => { $('#vue').innerHTML = `<div style="display:grid;gap:20px">${h}</div>`; };
 const err = m => { $('.err').textContent = m; };
 const stop = () => { stream?.getTracks().forEach(t => t.stop()); stream = null; };
@@ -18,13 +20,13 @@ const page = p => location.origin + '/demo/' + p;
 const here = () => new Promise((ok, no) => navigator.geolocation.getCurrentPosition(p => ok({ lat: p.coords.latitude, lng: p.coords.longitude }), () => no(new Error('Position introuvable. Autorisez-la dans le navigateur, ou décochez la case.')), { enableHighAccuracy: true, timeout: 15e3 }));
 function setup() {
   $('.onglets').hidden = true;
-  vue(`<h1>Créez la carte de votre commerce</h1><form id="f" style="display:grid;gap:16px"><label>Nom du commerce<input name="shop" maxlength="28" required autocomplete="off"></label>
+  vue(`<h1>Créez la carte de votre commerce</h1><form id="f" style="display:grid;gap:16px"><label>Nom du commerce<input name="shop" maxlength="28" required autocomplete="off" value="${esc(nom?.slice(0, 28))}"></label>
   <div class="deux"><label>Activité<select name="type">${Object.keys(ICONS).map(t => `<option value="${t}">${t[0].toUpperCase() + t.slice(1)}</option>`).join('')}</select></label><label>Couleur<input type="color" name="bg" value="#123b46"></label></div>
   <div class="deux"><label>Tampons<input name="goal" type="number" min="2" max="20" value="5" inputmode="numeric" required></label><label>Récompense<input name="gift" maxlength="40" value="Un café offert" required></label></div>
   <label id="pres" class="case" hidden><input type="checkbox" name="pres"><span>Proposer la carte sur l’écran verrouillé près d’ici. Utilise la position de cet appareil.</span></label>
-  <div id="apercu"></div><button class="go">Créer la carte</button></form><p class="petit">Démonstration : tout est effacé après 7 jours. N’entrez pas d’informations personnelles.</p>`);
+  <div id="apercu"></div><button class="go bas">Créer la carte</button></form><p class="petit">Démonstration : tout est effacé après 7 jours. N’entrez pas d’informations personnelles.</p>`);
   const f = $('#f'), read = () => Object.fromEntries(new FormData(f));
-  const draw = () => { const b = read(), g = Math.min(20, Math.max(2, Math.round(+b.goal) || 5)); $('#apercu').innerHTML = pass({ ...b, goal: g, shop: b.shop || 'Votre commerce', gift: b.gift || 'Votre récompense' }, 2); };
+  const draw = () => { const b = read(), g = Math.min(20, Math.max(2, Math.round(+b.goal) || 5)); $('#apercu').innerHTML = pass({ ...b, goal: g, shop: b.shop || 'Votre commerce', gift: b.gift || 'Votre récompense' }, 2, '', undefined, 104); };
   f.oninput = draw; draw();
   api(null, {}).then(d => { $('#pres').hidden = !d.wallet; }).catch(() => {});
   f.onsubmit = async e => {
@@ -39,21 +41,34 @@ function render() {
   stop(); err('');
   document.querySelectorAll('.onglets button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === view));
   if (view === 'qr') {
-    const n = ids().length;
-    vue(`<h1>Faites scanner ce code</h1><div class="qr" role="img" aria-label="QR code pour ajouter la carte">${qr(page('carte.html#' + id))}</div><p>Le client ouvre l’appareil photo de son téléphone, vise le code et touche le lien.</p><p id="nb"></p>${n ? '<button class="go" data-v="caisse">Passer à la caisse</button>' : ''}
+    vue(`<h1>Faites scanner ce code</h1><div class="qr" role="img" aria-label="QR code pour ajouter la carte">${qr(page('carte.html#' + id))}</div><p>Le client ouvre l’appareil photo de son téléphone, vise le code et touche le lien.</p><p id="nb" role="status"></p><button class="go" id="suite" data-v="caisse" hidden>Passer à la caisse</button>
+    <a href="${page('carte.html#' + id)}" target="_blank" rel="noopener">Voir la carte du client sur cet appareil</a>
     <details><summary>Ouvrir la caisse sur un autre appareil</summary><p class="petit">Scannez ce second code avec l’appareil du commerçant. Ne le montrez pas au client : il permet d’ajouter des tampons.</p><div class="qr">${qr(page('#' + id + '.' + key))}</div></details><button class="lien" id="nouveau">Créer une autre démo</button>`);
-    $('#nb').textContent = n ? `${n} carte${n > 1 ? 's' : ''} ajoutée${n > 1 ? 's' : ''}.` : 'En attente du premier client…';
+    compte();
     let sure = false;
     $('#nouveau').onclick = e => { if (!sure) { sure = true; e.target.textContent = 'Confirmer : quitter cette démo'; return; } memo.set('demo', ''); location.href = '/demo/'; };
+  } else if (view === 'message' && !ids().length) {
+    vue('<h1>Écrire à vos clients</h1><p>Personne n’a encore votre carte. Faites d’abord scanner le QR code, puis revenez écrire votre message.</p><button class="go" data-v="qr">Afficher le QR code</button>');
   } else if (view === 'message') {
-    const n = ids().length;
-    vue(`<h1>Écrire à vos clients</h1><form id="m" style="display:grid;gap:16px"><label>Message<input name="m" maxlength="120" value="Ce week-end, deux tampons par passage !" required></label><button class="go" ${n ? '' : 'disabled'}>Envoyer à ${n} client${n > 1 ? 's' : ''}</button></form><p id="ok" role="status"></p><p class="petit">${shop.wallet || shop.google ? 'Les clients qui ont la carte dans leur Wallet reçoivent une notification (Google en limite le nombre à 3 par jour). Sinon, le message s’affiche si la carte est ouverte.' : 'Dans cette démo, le message s’affiche si la carte est ouverte à l’écran.'}</p>`);
+    vue(`<h1>Écrire à vos clients</h1><form id="m" style="display:grid;gap:16px"><label>Message<textarea name="m" rows="3" maxlength="120" required aria-describedby="reste">Ce week-end, deux tampons par passage !</textarea></label><p class="petit" id="reste"></p><button class="go" id="envoi"></button></form><p id="ok" role="status"></p><p class="petit">${shop.wallet || shop.google ? 'Les clients qui ont la carte dans leur Wallet reçoivent une notification (Google en limite le nombre à 3 par jour). Sinon, le message s’affiche si la carte est ouverte.' : 'Dans cette démo, le message s’affiche si la carte est ouverte à l’écran.'}</p>`);
+    const reste = () => { $('#reste').textContent = `${$('#m textarea').value.length} caractères sur 120`; };
+    compte(); reste(); $('#m').oninput = reste;
     $('#m').onsubmit = async e => { e.preventDefault(); await act({ a: 'message', m: new FormData(e.target).get('m') }, () => { $('#ok').textContent = 'Message envoyé.'; }); };
   } else if (cur && cards[cur]) client(); else scanner();
 }
+// Met à jour les nombres sans redessiner l'écran : rien ne se referme et le texte en cours reste
+function compte() {
+  const n = ids().length, s = n > 1 ? 's' : '';
+  if ($('#nb')) { $('#nb').textContent = n ? `${n} carte${s} ajoutée${s}.` : 'En attente du premier client…'; $('#suite').hidden = !n; }
+  if ($('#envoi')) $('#envoi').textContent = `Envoyer à ${n} client${s}`;
+}
 function client() {
   const c = cards[cur], full = c.st >= shop.goal;
-  vue(`<h1>${esc(c.name)}</h1>${pass(shop, c.st)}<p role="status">${esc(note)}</p>${full ? '<button class="go" data-act="redeem">Donner la récompense</button>' : '<button class="go" data-act="stamp">Ajouter un tampon</button>'}<button data-act="suivant">Client suivant</button>${c.st ? '<button class="lien" data-act="retirer">Retirer un tampon</button>' : ''}`);
+  vue(`<h1>${esc(c.name)}</h1>${pass(shop, c.st)}<p role="status">${esc(note)}</p>${full ? '<button class="go" data-act="confirmer">Donner la récompense</button>' : '<button class="go" data-act="stamp">Ajouter un tampon</button>'}<button data-act="suivant">Client suivant</button>${c.st ? '<button class="lien" data-act="retirer">Retirer un tampon</button>' : ''}${donnee ? '<p class="suite">Envie de l’utiliser dans votre commerce&nbsp;? <a href="/#contact">Contactez-nous</a>.</p>' : ''}`);
+}
+// « Pas encore » prend la place du bouton touché : un toucher de trop ne remet jamais la carte à zéro
+function confirmer() {
+  vue(`<h1>${esc(cards[cur].name)}</h1>${pass(shop, cards[cur].st)}<p role="status">Avez-vous remis la récompense ? La carte repartira de zéro.</p><button data-act="pasencore">Pas encore</button><button class="go" data-act="redeem">Oui, récompense donnée</button>`);
 }
 async function act(body, done) {
   if (busy) return; busy = true; err('');
@@ -61,9 +76,12 @@ async function act(body, done) {
   try { const r = await api({ ...body, id, key }); if (r.card) cards[body.c] = r.card; done(r); } catch (e) { err(e.message); }
   document.querySelectorAll('#vue button').forEach(b => { b.disabled = false; });
   busy = false;
+  if (body.c) viser();
 }
+// Garde la sélection au clavier sur l'action principale quand l'écran change
+const viser = () => $('#vue .go, #vue button')?.focus({ preventScroll: true });
 async function scanner() {
-  note = ''; cur = null;
+  note = ''; donnee = false; cur = null;
   vue(`<h1>Scannez la carte du client</h1><video playsinline muted></video><p id="aide">Visez le code affiché sur le téléphone du client.</p><div id="liste"></div>`);
   list();
   const v = $('video');
@@ -89,11 +107,11 @@ async function scanner() {
 const list = () => { const l = $('#liste'); if (l) l.innerHTML = ids().map(c => `<div class="client"><span><b>${esc(cards[c].name)}</b>, ${stamps(cards[c].st)}</span><button data-client="${esc(c)}">Ouvrir</button></div>`).join('') || '<p>Aucune carte pour l’instant. Montrez d’abord le QR code.</p>'; };
 async function load() {
   try {
-    const d = await api(null, { id }, key), before = JSON.stringify(cards), first = !shop;
+    const d = await api(null, { id }, key), before = JSON.stringify(cards), avant = JSON.stringify(cards[cur]), first = !shop;
     if (busy) return '';
     shop = d.shop; cards = d.cards;
     if (first) { $('.onglets').hidden = false; render(); } else if (JSON.stringify(cards) !== before) {
-      if (view === 'caisse' && cur) client(); else if (view === 'caisse') list(); else if (view === 'qr') render();
+      if (view === 'caisse' && cur) { if (JSON.stringify(cards[cur]) !== avant) client(); } else if (view === 'caisse') list(); else if (view === 'message' && !$('#envoi')) render(); else compte();
     }
     return JSON.stringify(cards);
   } catch (e) {
@@ -104,18 +122,20 @@ async function load() {
 let gone = false, started = false;
 function begin() {
   gone = false; shop = undefined; cards = {}; view = 'qr'; cur = null;
-  memo.set('demo', id + '.' + key); history.replaceState(null, '', '#' + id + '.' + key);
+  memo.set('demo', id + '.' + key); history.replaceState(null, '', '/demo/#' + id + '.' + key);
   awake(); if (started) load(); else { started = true; watch(() => gone ? '' : load()); }
 }
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || b.disabled) return;
   if (b.dataset.v) { view = b.dataset.v; cur = null; render(); }
-  if (b.dataset.client) { cur = b.dataset.client; render(); }
+  if (b.dataset.client) { cur = b.dataset.client; render(); viser(); }
   const c = cur, a = b.dataset.act;
   if (a === 'suivant') { cur = null; render(); }
-  if (a === 'stamp') act({ a, c }, () => { note = 'Tampon ajouté.'; client(); });
+  if (a === 'confirmer') { confirmer(); $('[data-act=pasencore]').focus({ preventScroll: true }); }
+  if (a === 'pasencore') { note = ''; client(); viser(); }
+  if (a === 'stamp') act({ a, c }, () => { donnee = false; note = 'Tampon ajouté.'; client(); });
   if (a === 'retirer') act({ a: 'stamp', c, n: -1 }, () => { note = 'Tampon retiré.'; client(); });
-  if (a === 'redeem') act({ a, c }, () => { note = 'Récompense donnée.'; client(); });
+  if (a === 'redeem') act({ a, c }, () => { donnee = true; note = 'Récompense donnée.'; client(); });
 });
 if (id && key) begin(); else setup();
 </script></body></html>
