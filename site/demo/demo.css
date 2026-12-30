@@ -36,3 +36,5 @@ input[type=file]{padding:10px 12px}#vue h2{margin-top:18px}
 @media print{body{background:none}main>:not(#vue),.onglets,#vue .pile>:not(.affiche){display:none!important}main{max-width:none;padding:0}.affiche{display:grid;gap:12mm;justify-items:center;text-align:center;padding-top:18mm;color:#000;font-size:22pt;line-height:1.35}.affiche b{font-size:40pt;line-height:1.1}.affiche div{width:105mm}.affiche svg{display:block;width:100%;height:auto}}
 .secret{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end}.secret button{min-height:52px;padding-inline:14px}
 .etapes{display:block;list-style:decimal;padding-left:1.3em}.etapes li{display:list-item;padding:0 0 10px}
+#cadre{background:#fff;border-radius:14px;padding:18px}#cadre img{width:120px;height:120px;border-radius:50%;justify-self:center;box-shadow:0 0 0 1px #123b4626}
+input:not([type=color])[type=range]{min-height:32px;border:0;padding:0;background:none;accent-color:var(--petrole)}
