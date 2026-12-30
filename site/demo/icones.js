@@ -7,5 +7,33 @@ globalThis.ICONS = {
   fleuriste: '<g fill="currentColor"><circle cx="12" cy="6" r="4"/><circle cx="18" cy="10.5" r="4"/><circle cx="15.5" cy="17.5" r="4"/><circle cx="8.5" cy="17.5" r="4"/><circle cx="6" cy="10.5" r="4"/></g><circle cx="12" cy="12.5" r="2.8" fill="var(--cut)"/>',
   autre: '<path d="M12 1.5l3.2 6.8 7.3.9-5.4 5.1 1.4 7.4L12 18l-6.5 3.7 1.4-7.4L1.5 9.2l7.3-.9z" fill="currentColor"/>',
 };
-// Texte noir ou blanc selon la clarté du fond
-globalThis.ink = c => { const [r, g, b] = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)); return r * .299 + g * .587 + b * .114 > 150 ? '#1f1833' : '#ffffff'; };
+const rvb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+const lum = c => rvb(c).map(v => (v <= 10 ? v / 3294.6 : ((v / 255 + .055) / 1.055) ** 2.4)).reduce((t, v, i) => t + v * [.2126, .7152, .0722][i], 0);
+globalThis.contraste = (a, b) => { const [x, y] = [lum(a), lum(b)]; return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+// Couleur du texte : blanc, sinon bleu pétrole, sinon noir. Le premier qui atteint le contraste recommandé de 4,5.
+globalThis.ink = c => ['#ffffff', '#123b46'].find(t => contraste(c, t) >= 4.5) ?? '#000000';
+// Seconde couleur de la carte, tirée de celle du commerce : une voisine plus claire, le bleu pétrole Adora donne la menthe.
+// On l'éclaircit ou on l'assombrit jusqu'à ce que les tampons se voient bien (contraste de 4 si possible).
+globalThis.accent = c => {
+  const [r, g, b] = rvb(c).map(v => v / 255), max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min, l = (max + min) / 2;
+  const h = d && 60 * (max === r ? (g - b) / d : max === g ? 2 + (b - r) / d : 4 + (r - g) / d), sombre = ink(c) !== '#ffffff';
+  const jaune = (60 - h + 540) % 360 - 180, tour = (sombre ? -20 : 20) * Math.sign(jaune);
+  const s = d && .88 * d / (1 - Math.abs(2 * l - 1)), pas = h + tour + 360;
+  const teinte = L => '#' + [0, 8, 4].map(n => { const k = (n + pas / 30) % 12; return Math.round(255 * (L - s * Math.min(L, 1 - L) * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); }).join('');
+  let L = sombre ? .22 : .85 - .33 * s;
+  while (contraste(c, teinte(L)) < 4 && L > .05 && L < .97) L += sombre ? -.02 : .02;
+  return teinte(L);
+};
+globalThis.dessin = (type, color, cut, x, y, size) => `<svg x="${x}" y="${y}" width="${size}" height="${size}" viewBox="0 0 24 24" color="${color}">${(ICONS[type] || ICONS.autre).replaceAll('var(--cut)', cut)}</svg>`;
+// La bande de tampons. Ceux à partir de `neuf` portent une classe, pour l'animation dans le navigateur.
+globalThis.bande = ({ type, bg, goal }, st, W = 375, H = 144, neuf = Infinity) => {
+  const cols = goal > 5 ? Math.ceil(goal / 2) : goal, rows = Math.ceil(goal / cols);
+  const step = Math.min(62, (W - 28) / cols, (H - 16) / rows), r = step * .42, f = n => +n.toFixed(2);
+  const ronds = Array.from({ length: goal }, (_, i) => {
+    const row = Math.floor(i / cols), n = Math.min(cols, goal - row * cols);
+    const x = W / 2 + (i % cols - (n - 1) / 2) * step, y = H / 2 + (row - (rows - 1) / 2) * step;
+    const rond = more => `<circle cx="${f(x)}" cy="${f(y)}" r="${f(r)}" fill="${bg}"${more}/>`;
+    return i < st ? `<g${i >= neuf ? ' class="neuf"' : ''}>${rond('')}${dessin(type, ink(bg), bg, f(x - r * .56), f(y - r * .56), f(r * 1.12))}</g>` : rond(` fill-opacity=".12" stroke="${bg}" stroke-width="1.5"`);
+  }).join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}"><rect width="${W}" height="${H}" fill="${accent(bg)}"/>${ronds}</svg>`;
+};

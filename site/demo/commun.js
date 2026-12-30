@@ -1,13 +1,12 @@
 // Partagé par la caisse (index.html) et la carte du client (carte.html)
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
-const icon = t => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[t] || ICONS.autre}</svg>`;
 const qr = t => { const q = qrcode(0, 'M'); q.addData(t); q.make(); return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); };
 const stamps = n => n + (n > 1 ? ' tampons' : ' tampon');
-function pass(shop, st, below = '') {
-  const f = ink(shop.bg), n = Math.min(st, shop.goal), cols = shop.goal > 10 ? 7 : 5;
-  return `<div class="carte" style="background:${esc(shop.bg)};color:${f};--cut:${f}"><div class="tete"><span class="rond" style="background:${f};color:${esc(shop.bg)}">${icon(shop.type)}</span><b>${esc(shop.shop)}</b><span>Tampons<b>${n}/${shop.goal}</b></span></div>
-  <ul style="grid-template-columns:repeat(${Math.min(cols, shop.goal)},minmax(0,44px))" role="img" aria-label="${stamps(n)} sur ${shop.goal}">${Array.from({ length: shop.goal }, (_, i) => `<li ${i < n ? `class="on" style="background:${f};color:${esc(shop.bg)}"` : ''}>${i < n ? icon(shop.type) : ''}</li>`).join('')}</ul>
+function pass(shop, st, below = '', neuf, H = 144) {
+  const n = Math.min(st, shop.goal), bg = esc(shop.bg), a = accent(shop.bg);
+  return `<div class="carte" style="background:${bg};color:${ink(shop.bg)}"><div class="tete"><span class="rond" style="background:${a}">${dessin(shop.type, bg, a, 0, 0, 24)}</span><b>${esc(shop.shop)}</b><span>Tampons<b>${n}/${shop.goal}</b></span></div>
+  <div class="bande" role="img" aria-label="${stamps(n)} sur ${shop.goal}">${bande(shop, n, 375, H, neuf)}</div>
   <p>${st >= shop.goal ? 'À retirer en caisse' : 'Au bout de ' + stamps(shop.goal)}<b>${esc(shop.gift)}</b></p>${below}</div>`;
 }
 async function api(body, get, key) {

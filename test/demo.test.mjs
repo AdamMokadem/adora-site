@@ -55,3 +55,21 @@ test('le nettoyage efface les vieilles démos seulement', async () => {
   assert.equal((await get({ id: old })).s, 404);
   assert.equal((await get({ id })).s, 200);
 });
+
+test('les tampons tiennent dans la bande et restent lisibles pour toutes les couleurs', async () => {
+  const { png, strip } = await import('../netlify/lib/dessin.mjs');
+  for (const H of [122, 144]) for (let goal = 2; goal <= 20; goal++) for (const st of [0, 1, goal]) {
+    const svg = strip({ type: 'café', bg: '#123b46', goal }, st, H);
+    assert.doesNotMatch(svg, /NaN|var\(/);
+    const ronds = [...svg.matchAll(/<circle cx="([\d.-]+)" cy="([\d.-]+)" r="([\d.]+)"/g)].map(m => m.slice(1).map(Number));
+    assert.equal(ronds.length, goal);
+    for (const [x, y, r] of ronds) assert.ok(x - r >= 0 && x + r <= 375 && y - r >= 0 && y + r <= H);
+  }
+  assert.equal(png(strip({ type: 'café', bg: '#123b46', goal: 10 }, 4), 375).subarray(1, 4).toString(), 'PNG');
+  const { accent, contraste, ink } = globalThis;
+  for (let n = 0; n < 4096; n++) {
+    const c = '#' + n.toString(16).padStart(3, '0').replace(/./g, '$&$&');
+    assert.ok(contraste(c, ink(c)) >= 4.5, `texte sur ${c}`);
+    assert.ok(contraste(c, accent(c)) >= 3, `tampons sur ${c}`);
+  }
+});
