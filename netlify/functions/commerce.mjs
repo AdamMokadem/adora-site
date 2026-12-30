@@ -16,15 +16,14 @@ function image(v) {
   return v;
 }
 
-// Adresse → position, par le service public de géocodage (IGN, sans clé)
-async function situer(q) {
-  const adresse = text(q, 95);
-  if (adresse.length < 3) throw new Refus(400, 'Écrivez l’adresse du commerce.');
-  const r = await fetch('https://data.geopf.fr/geocodage/search?' + new URLSearchParams({ q: adresse, limit: 1 }), { signal: AbortSignal.timeout(8000) }).then(x => (x.ok ? x.json() : Promise.reject(x.status))).catch(e => { console.error('Géocodage', e); throw new Refus(502, 'La recherche d’adresse ne répond pas. Réessayez dans un instant.'); });
-  const { geometry, properties: p } = r.features?.[0] ?? {};
-  if (!p || p.score < .5 || !['housenumber', 'street'].includes(p.type)) throw new Refus(404, 'Adresse introuvable. Indiquez le numéro, la rue, le code postal et la ville.');
-  const [lng, lat] = geometry.coordinates;
-  return { label: p.label, lat, lng };
+// Adresses de France qui commencent comme la saisie, les plus proches de Paris d'abord (service public de l'IGN, sans clé)
+async function situer(v) {
+  const q = text(v, 95);
+  if (q.length < 3) return { lieux: [] };
+  const r = await fetch('https://data.geopf.fr/geocodage/search?' + new URLSearchParams({ q, autocomplete: 1, index: 'address', limit: 15, lat: 48.8566, lon: 2.3522 }), { signal: AbortSignal.timeout(8000) });
+  if (r.status === 400) return { lieux: [] }; // saisie que l'IGN ne sait pas chercher
+  if (!r.ok) throw new Error('Géocodage ' + r.status);
+  return { lieux: (await r.json()).features.filter(f => ['housenumber', 'street', 'locality'].includes(f.properties.type)).map(({ geometry: { coordinates: [lng, lat] }, properties: { label } }) => ({ label, lat, lng })) };
 }
 
 const caisse = {
@@ -70,7 +69,7 @@ export default async req => {
     if (b.a === 'sortir') { await update(id, x => { delete x.ses?.[cle]; }); return json({}, 200, biscuit('', 0)); }
     if (b.a === 'situer') {
       if (role !== 'patron' || d.off) throw new Refus(403, 'Réservé au gérant.');
-      return json(await situer(b.q));
+      return json(await situer(b.q).catch(e => { console.error(e); throw new Refus(502, 'La recherche d’adresse ne répond pas. Réessayez dans un instant.'); }));
     }
     const { pushed, partis, m, card, ...out } = await update(id, x => {
       if (droit(x, cle) !== 'patron' && !Object.hasOwn(caisse, b.a)) throw new Refus(403, 'Réservé au gérant.');

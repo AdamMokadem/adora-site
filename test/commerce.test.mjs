@@ -101,15 +101,13 @@ test('nouveau mot de passe : l’ancien et les anciens téléphones ne marchent 
   for (let i = 0; i < 9; i++) await acces({ a: 'connexion', email: 'neuf@test.fr', mdp: 'x' });
   assert.equal((await acces({ a: 'connexion', email: 'neuf@test.fr', mdp: 'pain-au-chocolat' })).s, 429);
 });
-test('l’adresse donne le lieu de proximité', async () => {
-  const { id, cookie } = await ouvrir(), situer = q => moi(cookie, { a: 'situer', q }), rep = (type, score) => ({ features: [{ geometry: { coordinates: [2.368036, 48.85302] }, properties: { label: '1 Place de la Bastille 75004 Paris', score, type } }] });
+test('l’adresse se choisit dans une liste et donne le lieu de proximité', async () => {
+  const { id, cookie } = await ouvrir(), situer = q => moi(cookie, { a: 'situer', q }), un = (label, type) => ({ geometry: { coordinates: [2.368036, 48.85302] }, properties: { label, type } });
   assert.equal((await situer('1 place de la Bastille')).s, 502);
-  geo = { features: [] }; assert.equal((await situer('zzzz')).s, 404);
-  geo = rep('municipality', .9); assert.equal((await situer('Paris')).s, 404);
-  geo = rep('housenumber', .2); assert.equal((await situer('1 place')).s, 404);
-  geo = rep('housenumber', .95);
-  const { label, lat, lng } = await situer('1 place de la Bastille');
-  assert.deepEqual([label, lat, lng], ['1 Place de la Bastille 75004 Paris', 48.85302, 2.368036]);
+  assert.deepEqual((await situer('1 ')).lieux, []);
+  geo = { features: [un('1 Place de la Bastille 75004 Paris', 'housenumber'), un('Paris', 'municipality')] };
+  const { lieux } = await situer('1 place de la b'), [{ lat, lng }] = lieux;
+  assert.deepEqual(lieux, [{ label: '1 Place de la Bastille 75004 Paris', lat: 48.85302, lng: 2.368036 }]);
   await moi(cookie, { ...carte, lieu: { lat, lng } });
   assert.deepEqual((await boite('commerces').get(id, { type: 'json' })).lieu, { lat, lng });
   await moi(cookie, carte); assert.equal((await moi(cookie)).lieu, true);
