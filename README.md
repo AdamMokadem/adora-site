@@ -16,7 +16,7 @@ Site vitrine d'Adora, la carte de fidélité dans Apple Wallet et Google Wallet.
 
 Tester : `npm ci`, puis `npm test`. Essayer en local : `node test/serveur.mjs`.
 
-Les couleurs du site sont en haut de `site/style.css`, et les ronds du fond dans `site/fond.svg`. `site/logo.svg` sert à toutes les pages. La bande de tampons et la seconde couleur des cartes sont dessinées par `site/demo/icones.js`, commun à la démo et aux cartes Wallet. Police : Figtree (licence OFL). Les boutons `apple-wallet.svg` et `google-wallet.svg` sont les visuels officiels d'Apple et de Google : ne pas les redessiner ni les recolorer.
+Les couleurs du site sont en haut de `site/style.css`, et le décor de l'accueil dans `site/decor/` (images créées avec Blender par `scripts/comptoir.py`). `site/logo.svg` sert à toutes les pages. La bande de tampons et la seconde couleur des cartes sont dessinées par `site/demo/icones.js`, commun à la démo et aux cartes Wallet. Polices : Saira pour les titres, Figtree pour le texte (licence OFL). Les boutons `apple-wallet.svg` et `google-wallet.svg` sont les visuels officiels d'Apple et de Google : ne pas les redessiner ni les recolorer.
 
 Pour modifier le site, changer les fichiers de `site/` dans une pull request. Une fois Netlify relié au dépôt, chaque fusion dans `main` met le site en ligne.
 
