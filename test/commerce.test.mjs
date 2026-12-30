@@ -9,7 +9,7 @@ import { boite } from '../netlify/lib/fiches.mjs';
 import { mark, png } from '../netlify/lib/dessin.mjs';
 import nettoyage from '../netlify/functions/demo-nettoyage.mjs';
 
-let srv; const real = globalThis.fetch, calls = [];
+let srv, geo; const real = globalThis.fetch, calls = [];
 const MDP = 'croissant-beurre', carte = { a: 'reglages', shop: 'Chez Test', type: 'café', bg: '#112233', goal: 2, gift: 'Un café', contact: '1 rue X, 01 02 03 04 05' };
 before(async () => {
   conf.gestion = empreinte('cle');
@@ -17,6 +17,7 @@ before(async () => {
   globalThis.fetch = async (u, o) => {
     u = String(u);
     if (u === 'https://oauth2.googleapis.com/token') return Response.json({ access_token: 't' });
+    if (u.startsWith('https://data.geopf.fr/')) return geo ? Response.json(geo) : new Response('', { status: 503 });
     if (!u.startsWith('https://walletobjects')) return real(u, o);
     calls.push({ method: o.method, path: u.split('/v1/')[1], body: JSON.parse(o.body) }); return new Response('{}');
   };
@@ -99,6 +100,22 @@ test('nouveau mot de passe : l’ancien et les anciens téléphones ne marchent 
   assert.equal((await acces({ a: 'connexion', email: 'neuf@test.fr', mdp: MDP })).s, 403);
   for (let i = 0; i < 9; i++) await acces({ a: 'connexion', email: 'neuf@test.fr', mdp: 'x' });
   assert.equal((await acces({ a: 'connexion', email: 'neuf@test.fr', mdp: 'pain-au-chocolat' })).s, 429);
+});
+test('l’adresse donne le lieu de proximité', async () => {
+  const { id, cookie } = await ouvrir(), situer = q => moi(cookie, { a: 'situer', q }), rep = (type, score) => ({ features: [{ geometry: { coordinates: [2.368036, 48.85302] }, properties: { label: '1 Place de la Bastille 75004 Paris', score, type } }] });
+  assert.equal((await situer('1 place de la Bastille')).s, 502);
+  geo = { features: [] }; assert.equal((await situer('zzzz')).s, 404);
+  geo = rep('municipality', .9); assert.equal((await situer('Paris')).s, 404);
+  geo = rep('housenumber', .2); assert.equal((await situer('1 place')).s, 404);
+  geo = rep('housenumber', .95);
+  const { label, lat, lng } = await situer('1 place de la Bastille');
+  assert.deepEqual([label, lat, lng], ['1 Place de la Bastille 75004 Paris', 48.85302, 2.368036]);
+  await moi(cookie, { ...carte, lieu: { lat, lng } });
+  assert.deepEqual((await boite('commerces').get(id, { type: 'json' })).lieu, { lat, lng });
+  await moi(cookie, carte); assert.equal((await moi(cookie)).lieu, true);
+  await moi(cookie, { ...carte, lieu: null }); assert.equal((await moi(cookie)).lieu, false);
+  const { t } = await moi(cookie, { a: 'inviter', nom: 'Marie' }), e = await acces({ a: 'entrer', id, t });
+  assert.equal((await moi(e.cookie, { a: 'situer', q: 'x rue' })).s, 403);
 });
 test('pause et suppression', async () => {
   const { id, email, cookie } = await ouvrir(), { c } = await acces({ a: 'rejoindre', id });

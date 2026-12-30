@@ -12,8 +12,19 @@ const mois = () => new Date().toLocaleDateString('sv', { timeZone: 'Europe/Paris
 const compter = (d, quoi, n = 1) => { const m = (d.mois ??= {})[mois()] ??= { t: 0, r: 0 }; m[quoi] = Math.max(0, m[quoi] + n); };
 function image(v) {
   if (!v) return undefined;
-  if (typeof v !== 'string' || v.length > 9e4 || !/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(v)) throw new Refus(400, 'Ce logo ne convient pas. Essayez une autre image.');
+  if (typeof v !== 'string' || v.length > 1.2e5 || !/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(v)) throw new Refus(400, 'Ce logo ne convient pas. Essayez une autre image.');
   return v;
+}
+
+// Adresse → position, par le service public de géocodage (IGN, sans clé)
+async function situer(q) {
+  const adresse = text(q, 95);
+  if (adresse.length < 3) throw new Refus(400, 'Écrivez l’adresse du commerce.');
+  const r = await fetch('https://data.geopf.fr/geocodage/search?' + new URLSearchParams({ q: adresse, limit: 1 }), { signal: AbortSignal.timeout(8000) }).then(x => (x.ok ? x.json() : Promise.reject(x.status))).catch(e => { console.error('Géocodage', e); throw new Refus(502, 'La recherche d’adresse ne répond pas. Réessayez dans un instant.'); });
+  const { geometry, properties: p } = r.features?.[0] ?? {};
+  if (!p || p.score < .5 || !['housenumber', 'street'].includes(p.type)) throw new Refus(404, 'Adresse introuvable. Indiquez le numéro, la rue, le code postal et la ville.');
+  const [lng, lat] = geometry.coordinates;
+  return { label: p.label, lat, lng };
 }
 
 const caisse = {
@@ -40,7 +51,7 @@ const patron = {
   },
   retirer(d, b) { if (d.ses[b.s]?.r === 'caisse') delete d.ses[b.s]; return {}; },
 };
-const actions = { ...caisse, ...patron, sortir: null };
+const actions = { ...caisse, ...patron, sortir: null, situer: null };
 
 export default async req => {
   try {
@@ -57,6 +68,10 @@ export default async req => {
     });
     const b = await corps(req, actions);
     if (b.a === 'sortir') { await update(id, x => { delete x.ses?.[cle]; }); return json({}, 200, biscuit('', 0)); }
+    if (b.a === 'situer') {
+      if (role !== 'patron' || d.off) throw new Refus(403, 'Réservé au gérant.');
+      return json(await situer(b.q));
+    }
     const { pushed, partis, m, card, ...out } = await update(id, x => {
       if (droit(x, cle) !== 'patron' && !Object.hasOwn(caisse, b.a)) throw new Refus(403, 'Réservé au gérant.');
       if (x.off) throw new Refus(403, 'Ce compte est en pause. Contactez Adora.');
