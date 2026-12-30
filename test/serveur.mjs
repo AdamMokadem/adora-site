@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, extname, normalize } from 'node:path';
 import { BlobsServer } from '@netlify/blobs/server';
 
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.webp': 'image/webp', '.webmanifest': 'application/manifest+json' };
 export async function start(port = 0) {
   const blobs = new BlobsServer({ directory: await mkdtemp(join(tmpdir(), 'blobs-')), token: 'local' });
   const { port: bp } = await blobs.start();
