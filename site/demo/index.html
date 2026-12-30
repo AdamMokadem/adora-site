@@ -47,7 +47,7 @@ function render() {
     $('#nouveau').onclick = e => { if (!sure) { sure = true; e.target.textContent = 'Confirmer : quitter cette démo'; return; } memo.set('demo', ''); location.href = '/demo/'; };
   } else if (view === 'message') {
     const n = ids().length;
-    vue(`<h1>Écrire à vos clients</h1><form id="m" style="display:grid;gap:16px"><label>Message<input name="m" maxlength="120" value="Ce week-end, deux tampons par passage !" required></label><button class="go" ${n ? '' : 'disabled'}>Envoyer à ${n} client${n > 1 ? 's' : ''}</button></form><p id="ok" role="status"></p><p class="petit">${shop.wallet ? 'Les iPhone qui ont la carte dans Wallet reçoivent une notification. Sur les autres téléphones, le message s’affiche si la carte est ouverte.' : 'Dans cette démo, le message s’affiche si la carte est ouverte à l’écran.'}</p>`);
+    vue(`<h1>Écrire à vos clients</h1><form id="m" style="display:grid;gap:16px"><label>Message<input name="m" maxlength="120" value="Ce week-end, deux tampons par passage !" required></label><button class="go" ${n ? '' : 'disabled'}>Envoyer à ${n} client${n > 1 ? 's' : ''}</button></form><p id="ok" role="status"></p><p class="petit">${shop.wallet || shop.google ? 'Les clients qui ont la carte dans leur Wallet reçoivent une notification (Google en limite le nombre à 3 par jour). Sinon, le message s’affiche si la carte est ouverte.' : 'Dans cette démo, le message s’affiche si la carte est ouverte à l’écran.'}</p>`);
     $('#m').onsubmit = async e => { e.preventDefault(); await act({ a: 'message', m: new FormData(e.target).get('m') }, () => { $('#ok').textContent = 'Message envoyé.'; }); };
   } else if (cur && cards[cur]) client(); else scanner();
 }

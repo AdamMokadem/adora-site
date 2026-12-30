@@ -11,7 +11,8 @@ let [id, c] = location.hash.slice(1).split('.');
 c ||= memo.get('carte-' + id);
 let shop, card, busy = false, hide;
 const iphone = /iPhone|iPod/.test(navigator.userAgent), wallet = () => iphone && shop.wallet;
-const toWallet = () => { location.href = '/api/wallet/carte?' + new URLSearchParams({ id, c }); };
+const android = () => /Android/.test(navigator.userAgent) && shop.google;
+const toWallet = () => { location.href = `/api/${android() ? 'google' : 'wallet'}/carte?` + new URLSearchParams({ id, c }); };
 const err = m => { $('.err').textContent = m; };
 function notify(m) {
   const a = $('.avis'); a.hidden = true; a.innerHTML = `<b>${esc(shop.shop)}</b>${esc(m)}`; void a.offsetWidth; a.hidden = false;
@@ -19,16 +20,16 @@ function notify(m) {
 }
 function show(before) {
   if (!c) {
-    $('#vue').innerHTML = `<div style="display:grid;gap:20px"><h1>Votre carte de fidélité</h1>${pass(shop, 0)}<button class="go" id="ajouter">${wallet() ? 'Ajouter à Apple Wallet' : 'Ajouter la carte'}</button><p class="petit">Aucune application à installer, aucune information à donner.</p></div>`;
+    $('#vue').innerHTML = `<div style="display:grid;gap:20px"><h1>Votre carte de fidélité</h1>${pass(shop, 0)}<button class="go" id="ajouter">${wallet() ? 'Ajouter à Apple Wallet' : android() ? 'Ajouter à Google Wallet' : 'Ajouter la carte'}</button><p class="petit">Aucune application à installer, aucune information à donner.</p></div>`;
     $('#ajouter').onclick = add; return;
   }
-  $('#vue').innerHTML = `<div style="display:grid;gap:20px">${pass(shop, card.st, `<div class="qr" role="img" aria-label="QR code à présenter en caisse">${qr('adora:' + id + ':' + c)}</div>`)}${wallet() ? '<p>Votre carte vous attend dans l’app Cartes (Wallet). Présentez-la en caisse à chaque passage.</p><button class="go" id="wallet">Ajouter à Apple Wallet</button>' : `<p>Présentez ce code en caisse à chaque passage.</p><p class="petit">Démonstration : la carte s’ouvre ici dans le navigateur. ${shop.wallet ? 'Sur iPhone, elle va dans Apple Wallet.' : 'Dans la version finale, elle sera dans Apple Wallet ou Google Wallet.'}</p>`}</div>`;
+  $('#vue').innerHTML = `<div style="display:grid;gap:20px">${pass(shop, card.st, `<div class="qr" role="img" aria-label="QR code à présenter en caisse">${qr('adora:' + id + ':' + c)}</div>`)}${wallet() || android() ? `<p>Présentez la carte de votre Wallet en caisse à chaque passage.</p><button class="go" id="wallet">Ajouter à ${wallet() ? 'Apple' : 'Google'} Wallet</button>` : `<p>Présentez ce code en caisse à chaque passage.</p><p class="petit">Démonstration : la carte s’ouvre ici dans le navigateur. ${shop.wallet ? 'Sur iPhone, elle va dans Apple Wallet.' : 'Dans la version finale, elle sera dans Apple Wallet ou Google Wallet.'}</p>`}</div>`;
   if ($('#wallet')) $('#wallet').onclick = toWallet;
   if (before !== undefined) document.querySelectorAll('.carte li.on').forEach((li, i) => { if (i >= before) li.classList.add('neuf'); });
 }
 async function add() {
   if (busy) return; busy = true; $('#ajouter').disabled = true;
-  try { c = (await api({ a: 'join', id })).c; memo.set('carte-' + id, c); await load(); if (wallet()) toWallet(); } catch (e) { err(e.message); if ($('#ajouter')) $('#ajouter').disabled = false; }
+  try { c = (await api({ a: 'join', id })).c; memo.set('carte-' + id, c); await load(); if (wallet() || android()) toWallet(); } catch (e) { err(e.message); if ($('#ajouter')) $('#ajouter').disabled = false; }
   busy = false;
 }
 async function load() {

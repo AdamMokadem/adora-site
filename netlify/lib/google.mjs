@@ -1,0 +1,57 @@
+// Google Wallet : la clé du compte de service, les appels à Google et la mise à jour des cartes.
+// La clé ne tient pas dans les variables Netlify (limite de 4 Ko, déjà prise par Apple) :
+// elle est envoyée une fois sur /demo/google.html et gardée dans un stockage privé du site.
+import { createSign } from 'node:crypto';
+import { getStore } from '@netlify/blobs';
+import { read } from './fiches.mjs';
+
+// Ces deux identifiants sont publics. Seule une clé de CE compte est acceptée.
+export const conf = { issuer: '', email: '' };
+export const secrets = () => getStore({ name: 'secrets', consistency: 'strong' });
+const privateKey = () => (conf.issuer && conf.email ? secrets().get('google') : null);
+export const ready = async () => !!(await privateKey());
+
+const b64 = v => Buffer.from(JSON.stringify(v)).toString('base64url');
+export function sign(claims, key) {
+  const head = b64({ alg: 'RS256', typ: 'JWT' }) + '.' + b64(claims);
+  return head + '.' + createSign('RSA-SHA256').update(head).sign(key, 'base64url');
+}
+export async function accessToken(key) {
+  const iat = Math.floor(Date.now() / 1000);
+  const assertion = sign({ iss: conf.email, scope: 'https://www.googleapis.com/auth/wallet_object.issuer', aud: 'https://oauth2.googleapis.com/token', iat, exp: iat + 600 }, key);
+  const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }), signal: AbortSignal.timeout(5000) });
+  return r.ok ? (await r.json()).access_token : null;
+}
+export async function client() {
+  const key = await privateKey(), bearer = key && await accessToken(key);
+  if (!bearer) throw new Error('Google refuse la clé ou elle manque');
+  const call = (method, path, body) => fetch('https://walletobjects.googleapis.com/walletobjects/v1/' + path, { method, headers: { authorization: 'Bearer ' + bearer, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(5000) });
+  return { key, call };
+}
+
+export const classId = id => `${conf.issuer}.demo-${id}`;
+export const objectId = (id, c) => `${conf.issuer}.carte-${id}.${c}`;
+export const image = (origin, id, type, more = '') => ({ sourceUri: { uri: `${origin}/api/google/image?id=${id}&t=${type}${more}` } });
+export const progress = (d, id, st, origin) => {
+  const n = Math.min(st, d.goal);
+  return { loyaltyPoints: { label: 'Tampons', balance: { string: `${n}/${d.goal}` } }, heroImage: image(origin, id, 'bande', '&n=' + n) };
+};
+
+// Met à jour les cartes déjà dans Google Wallet. Un échec ne bloque pas la caisse.
+export async function push(id, cards, origin) {
+  const all = Object.entries(cards).filter(([, card]) => card.g);
+  if (!all.length || !await ready()) return;
+  try {
+    const d = await read(id), { call } = await client();
+    await Promise.all(all.map(async ([c, card]) => {
+      const path = 'loyaltyObject/' + objectId(id, c);
+      const patched = await call('PATCH', path, progress(d, id, card.st, origin));
+      if (!patched.ok) return console.error('Google refuse la mise à jour', patched.status, await patched.text());
+      const say = messageType => call('POST', path + '/addMessage', { message: { id: 'm' + card.ev.i, header: d.shop, body: card.ev.m, messageType } });
+      // Google limite à 3 notifications par carte et par 24 h : au-delà, le message s'ajoute sans sonner
+      let r = await say('TEXT_AND_NOTIFY');
+      if (!r.ok) r = await say('TEXT');
+      if (!r.ok) console.error('Google refuse le message', r.status, await r.text());
+    }));
+  } catch (e) { console.error('Google Wallet non mis à jour', e); }
+}

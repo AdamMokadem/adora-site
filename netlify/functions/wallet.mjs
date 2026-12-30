@@ -1,14 +1,14 @@
 // Carte Apple Wallet : le fichier .pkpass et le service que l'iPhone appelle pour rester à jour
 // https://developer.apple.com/documentation/walletpasses/adding-a-web-service-to-update-passes
 import { getStore } from '@netlify/blobs';
-import { Resvg } from '@resvg/resvg-js';
 import { PKPass } from 'passkit-generator';
 import { X509Certificate } from 'node:crypto';
 import '../../site/demo/icones.js';
 import { Refus, cardOf, read, update } from '../lib/fiches.mjs';
 import { creds, ready, serial, token } from '../lib/apple.mjs';
+import { mark, png, strip } from '../lib/dessin.mjs';
 
-const { ICONS, ink } = globalThis;
+const { ink } = globalThis;
 const devices = () => getStore({ name: 'demo-appareils', consistency: 'strong' });
 
 let wwdr;
@@ -21,20 +21,9 @@ async function authority(x509) {
   return (wwdr = ca.toString());
 }
 
-const png = (svg, width) => new Resvg(svg, { fitTo: { mode: 'width', value: width } }).render().asPng();
-const draw = (type, color, cut, x, y, size) => `<svg x="${x}" y="${y}" width="${size}" height="${size}" viewBox="0 0 24 24" color="${color}">${(ICONS[type] || ICONS.autre).replaceAll('var(--cut)', cut)}</svg>`;
 function images(d, st) {
-  const fg = ink(d.bg), out = {}, W = 375, H = 144;
-  const cols = d.goal > 5 ? Math.ceil(d.goal / 2) : d.goal, rows = Math.ceil(d.goal / cols);
-  const size = Math.min(52, (W - 32) / cols - 6, 104 / rows - 6), step = size + 6;
-  const dots = Array.from({ length: d.goal }, (_, i) => {
-    const row = Math.floor(i / cols), n = Math.min(cols, d.goal - row * cols);
-    const x = W / 2 + (i % cols - (n - 1) / 2) * step, y = H / 2 + (row - (rows - 1) / 2) * step, r = size / 2 - 1;
-    return i < st ? `<circle cx="${x}" cy="${y}" r="${r}" fill="${fg}"/>${draw(d.type, d.bg, fg, x - r * .6, y - r * .6, r * 1.2)}` : `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="${fg}" stroke-opacity=".6" stroke-width="1.5"/>`;
-  }).join('');
-  const strip = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}"><rect width="${W}" height="${H}" fill="${d.bg}"/><rect width="${W}" height="${H}" opacity=".16"/>${dots}</svg>`;
-  const mark = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36"><rect width="36" height="36" rx="8" fill="${fg}"/>${draw(d.type, d.bg, fg, 7, 7, 22)}</svg>`;
-  for (const [k, s] of [['', 1], ['@2x', 2], ['@3x', 3]]) Object.assign(out, { [`strip${k}.png`]: png(strip, W * s), [`icon${k}.png`]: png(mark, 29 * s), [`logo${k}.png`]: png(mark, 36 * s) });
+  const out = {}, band = strip(d, st), logo = mark(d);
+  for (const [k, s] of [['', 1], ['@2x', 2], ['@3x', 3]]) Object.assign(out, { [`strip${k}.png`]: png(band, 375 * s), [`icon${k}.png`]: png(logo, 29 * s), [`logo${k}.png`]: png(logo, 36 * s) });
   return out;
 }
 
