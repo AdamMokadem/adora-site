@@ -194,6 +194,44 @@ function cadrer({ k, g, t, lw, lh, fond, base }, couleur, taille, dx, dy) {
   x.drawImage(k, g, t, lw, lh, 80 - w / 2 + dx * .8, 80 - h / 2 + dy * .8, w, h);
   return o.toDataURL('image/png');
 }
+// Propose les adresses de France pendant la saisie. `choisir` reçoit le lieu, ou null si l'adresse est gardée telle quelle.
+// Rend une fonction qui dit si l'adresse a changé sans être choisie.
+function adresses(champ, liste, choisir) {
+  let lieux = [], ici = -1, attente, tour = 0, enAttente = false;
+  const dire = m => { $('#position').textContent = m; };
+  const fermer = () => { liste.hidden = true; ici = -1; champ.setAttribute('aria-expanded', 'false'); champ.removeAttribute('aria-activedescendant'); };
+  const viserLigne = n => { ici = (n + liste.children.length) % liste.children.length; [...liste.children].forEach((l, i) => l.setAttribute('aria-selected', i === ici)); champ.setAttribute('aria-activedescendant', 'lieu-' + ici); liste.children[ici].scrollIntoView({ block: 'nearest' }); };
+  const prendre = n => {
+    const l = lieux[n]; clearTimeout(attente); tour++; enAttente = false; fermer(); err('');
+    if (l) champ.value = l.label.slice(0, 95);
+    choisir(l ? { lat: l.lat, lng: l.lng } : null);
+    dire(l ? 'Adresse trouvée. La carte se proposera sur l’écran verrouillé des iPhone à proximité.' : 'Adresse gardée telle quelle. La carte ne se proposera pas à proximité.');
+  };
+  const ouvrirListe = (message = '') => {
+    liste.innerHTML = [...lieux.map(l => l.label), 'Garder mon texte, sans proximité'].map((t, i) => `<li id="lieu-${i}" role="option" aria-selected="false">${esc(t)}</li>`).join('');
+    if (liste.hidden) champ.closest('.adresse').scrollIntoView(); // place pour la liste au-dessus du clavier du téléphone
+    ici = -1; champ.removeAttribute('aria-activedescendant'); liste.hidden = false; liste.scrollTop = 0; champ.setAttribute('aria-expanded', 'true');
+    dire(message || (lieux.length ? 'Choisissez votre adresse dans la liste.' : 'Aucune adresse trouvée. Ajoutez la rue ou la ville.'));
+  };
+  champ.oninput = () => {
+    clearTimeout(attente); enAttente = true; const q = champ.value.trim(), moi = ++tour;
+    if (q.length < 3) return fermer();
+    attente = setTimeout(async () => {
+      let message;
+      try { const r = await api({ a: 'situer', q }); if (moi !== tour) return; lieux = r.lieux; } catch (x) { if (moi !== tour) return; if (x.status === 401) return perdu(x); lieux = []; message = x.message; }
+      if (liste.isConnected) ouvrirListe(message);
+    }, 300);
+  };
+  champ.onkeydown = e => {
+    if (liste.hidden) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); viserLigne(e.key === 'ArrowDown' ? ici + 1 : ici < 0 ? -1 : ici - 1); }
+    if (e.key === 'Enter') { e.preventDefault(); if (ici >= 0) prendre(ici); }
+    if (e.key === 'Escape') fermer();
+  };
+  champ.onfocus = () => { if (enAttente && liste.children.length) ouvrirListe(); };
+  liste.onclick = e => { const l = e.target.closest('li'); if (l) prendre([...liste.children].indexOf(l)); };
+  return () => enAttente;
+}
 function regler() {
   const s = moi.shop, neuf = !s.goal, d = { type: 'boulangerie', bg: '#123b46', goal: 10, gift: '', ...Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined)) };
   let logo, lieu, source; // logo et lieu : undefined = inchangé, '' ou null = retiré
@@ -203,8 +241,7 @@ function regler() {
   <div class="deux"><label>Activité<select name="type">${Object.keys(ICONS).map(t => `<option value="${t}"${t === d.type ? ' selected' : ''}>${t[0].toUpperCase() + t.slice(1)}</option>`).join('')}</select></label><label>Couleur<input type="color" name="bg" value="${esc(d.bg)}"></label></div>
   <label>Logo (facultatif)<input id="logo" type="file" accept="image/*"></label><div id="cadre" class="pile" hidden><img alt="Logo dans le rond de la carte"><label>Taille<input type="range" id="taille" min="40" max="300" value="100"></label><label>Gauche ou droite<input type="range" id="dx" min="-100" max="100" value="0"></label><label>Haut ou bas<input type="range" id="dy" min="-100" max="100" value="0"></label></div><button type="button" class="lien" id="sanslogo">Retirer le logo</button>
   <div class="deux"><label>Tampons<input name="goal" type="number" min="2" max="20" value="${d.goal}" inputmode="numeric" required></label><label>Récompense<input name="gift" maxlength="40" value="${esc(d.gift)}" placeholder="Un café offert" required></label></div>
-  <label>Adresse du commerce<input name="adresse" maxlength="95" autocomplete="street-address" required aria-describedby="dos" placeholder="12 rue des Halles, 75001 Paris" value="${esc(adresse)}"></label><label>Téléphone du commerce<input name="tel" type="tel" maxlength="20" autocomplete="tel" required value="${esc(tel)}"></label><p class="petit" id="dos">Affichés au dos de la carte.</p>
-  <label class="case"><input type="checkbox" name="pres"${moi.lieu ? ' checked' : ''}><span>Proposer la carte sur l’écran verrouillé des iPhone près de cette adresse.</span></label><p class="petit" id="position" role="status"></p>
+  <div class="adresse"><label>Adresse du commerce<input name="adresse" maxlength="95" autocomplete="off" required role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="lieux" aria-describedby="position" placeholder="12 rue des Halles" value="${esc(adresse)}"></label><ul id="lieux" role="listbox" aria-label="Adresses proposées" hidden></ul></div><p class="petit" id="position" role="status">${moi.lieu ? 'La carte se propose sur l’écran verrouillé des iPhone près de cette adresse.' : 'Écrivez l’adresse, puis choisissez-la dans la liste. La carte se proposera sur l’écran verrouillé des iPhone à proximité.'}</p><label>Téléphone du commerce<input name="tel" type="tel" maxlength="20" autocomplete="tel" required aria-describedby="dos" value="${esc(tel)}"></label><p class="petit" id="dos">L’adresse et le téléphone s’affichent au dos de la carte.</p>
   <div id="apercu"></div><button class="go bas">${neuf ? 'Créer la carte' : 'Enregistrer'}</button></form><p id="ok" role="status"></p>
   ${neuf ? '' : `<h2>Équipe</h2><p>Un employé ouvre la caisse et le QR code, rien d’autre.</p>${moi.equipe.map(e => `<div class="client"><b>${esc(e.nom)}</b><button data-retirer="${esc(e.s)}" aria-label="Retirer l’accès de ${esc(e.nom)}">Retirer</button></div>`).join('')}<form id="e" class="pile"><label>Prénom de l’employé<input name="nom" maxlength="30" autocomplete="off" required></label><button class="go">Créer son accès</button></form><div id="acces"></div>
   <h2>Aide et compte</h2><button id="revoir">Revoir le guide</button>`}<button id="sortir">Se déconnecter</button>`);
@@ -214,18 +251,10 @@ function regler() {
   f.oninput = e => { if (['taille', 'dx', 'dy', 'bg'].includes(e.target.id || e.target.name)) recadrer(); dessiner(); }; dessiner();
   $('#logo').onchange = async e => { try { if (e.target.files[0]) { source = await lireLogo(e.target.files[0]); $('#taille').value = 100; $('#dx').value = $('#dy').value = 0; $('#cadre').hidden = false; recadrer(); } err(''); } catch (x) { err(x.message); } e.target.value = ''; dessiner(); };
   $('#sanslogo').onclick = () => { logo = ''; source = undefined; $('#cadre').hidden = true; dessiner(); };
-  // L'adresse se cherche dès que la case est cochée, sans la position du téléphone
-  f.pres.onchange = f.adresse.onchange = async () => {
-    const dire = m => { $('#position').textContent = m; }, bouton = f.querySelector('.go'), q = f.adresse.value.trim();
-    lieu = null; if (!f.pres.checked) return dire('');
-    if (!q) return dire('Écrivez d’abord l’adresse du commerce.');
-    bouton.disabled = true; dire('Recherche de l’adresse…');
-    try { const { label, ...p } = await api({ a: 'situer', q }); if (q !== f.adresse.value.trim() || !f.pres.checked) return; lieu = p; dire(`Lieu trouvé : ${label}.`); }
-    catch (x) { dire(x.message); if (x.status === 401) perdu(x); } finally { bouton.disabled = false; }
-  };
-  envoyer(f, async ({ pres, adresse, tel, ...b }) => {
+  const aChoisir = adresses(f.adresse, $('#lieux'), l => { lieu = l; });
+  envoyer(f, async ({ adresse, tel, ...b }) => {
+    if (aChoisir()) { f.adresse.focus(); throw new Error('Choisissez l’adresse du commerce dans la liste.'); }
     b.contact = adresse.trim() + '\n' + tel.trim();
-    if (pres && lieu === null) throw new Error('Le lieu n’a pas été trouvé. Corrigez l’adresse, ou décochez la case de proximité.');
     if (lieu !== undefined) b.lieu = lieu;
     if (logo !== undefined) b.logo = logo;
     await api({ a: 'reglages', ...b, goal: +b.goal });
