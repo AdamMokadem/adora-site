@@ -6,7 +6,7 @@ import { getStore } from '@netlify/blobs';
 import { read } from './fiches.mjs';
 
 // Ces deux identifiants sont publics. Seule une clé de CE compte est acceptée.
-export const conf = { issuer: '', email: '' };
+export const conf = { issuer: '3388000000023282465', email: 'adora-345@adora-519313.iam.gserviceaccount.com' };
 export const secrets = () => getStore({ name: 'secrets', consistency: 'strong' });
 const privateKey = () => (conf.issuer && conf.email ? secrets().get('google') : null);
 export const ready = async () => !!(await privateKey());
