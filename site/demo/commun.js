@@ -53,6 +53,16 @@ async function filmer(v, lu) {
   })();
   return true;
 }
-const ici = () => new Promise((ok, no) => navigator.geolocation.getCurrentPosition(p => ok({ lat: p.coords.latitude, lng: p.coords.longitude }), () => no(new Error('Position introuvable. Autorisez-la dans le navigateur, ou décochez la case.')), { enableHighAccuracy: true, timeout: 15e3 }));
+// Position précise, sinon approximative : en intérieur, la recherche précise échoue souvent
+async function ici() {
+  const essai = o => new Promise((ok, no) => navigator.geolocation.getCurrentPosition(p => ok({ lat: p.coords.latitude, lng: p.coords.longitude, m: Math.round(p.coords.accuracy) }), no, o));
+  if (!navigator.geolocation) throw new Error('Ce navigateur ne donne pas la position. Ouvrez la page dans Safari ou Chrome.');
+  try {
+    return await essai({ enableHighAccuracy: true, timeout: 1e4 }).catch(e => { if (e.code === 1) throw e; return essai({ timeout: 2e4, maximumAge: 3e5 }); });
+  } catch (e) {
+    if (e.code !== 1) throw new Error('Le téléphone ne trouve pas sa position. Rapprochez-vous d’une fenêtre, activez le Wi-Fi, puis réessayez.');
+    throw new Error(/iPhone|iPad/.test(navigator.userAgent) ? 'La position est bloquée pour cette page. Ouvrez Réglages, Confidentialité et sécurité, Service de localisation, puis Sites web Safari et choisissez « Lorsque l’app est active ». Rechargez ensuite cette page.' : 'La position est bloquée pour cette page. Touchez l’icône à gauche de l’adresse du site, autorisez la position, puis rechargez la page. Vérifiez aussi que la localisation du téléphone est allumée pour ce navigateur.');
+  }
+}
 const awake = () => navigator.wakeLock?.request('screen').catch(() => {});
 const memo = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
