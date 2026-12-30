@@ -2,6 +2,12 @@
   "name": "adora-site",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test test/demo.test.mjs" },
-  "dependencies": { "@netlify/blobs": "11.1.15" }
+  "scripts": {
+    "test": "node --test test/demo.test.mjs test/wallet.test.mjs"
+  },
+  "dependencies": {
+    "@netlify/blobs": "11.1.15",
+    "@resvg/resvg-js": "2.6.2",
+    "passkit-generator": "3.7.2"
+  }
 }
