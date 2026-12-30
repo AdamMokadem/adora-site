@@ -3,7 +3,12 @@
 Site vitrine d'Adora, la carte de fidélité dans Apple Wallet et Google Wallet.
 
 - `site/` : les pages publiées (`index.html`, `aide.html`, `mentions-legales.html`), le style et les polices.
-- `netlify.toml` : indique à Netlify de publier `site/`.
+- `site/demo/` : la démo à deux téléphones (`/demo/` pour la caisse, `carte.html` pour le client). `qrcode.js` (MIT) dessine les QR codes et `jsqr.js` (Apache 2.0) les lit.
+- `netlify/functions/` : `demo.mjs` garde les cartes de la démo, `demo-nettoyage.mjs` les efface après 7 jours.
+- `netlify/functions/wallet.mjs` : la vraie carte Apple Wallet (fichier `.pkpass` et mises à jour). Elle s'active quand `APPLE_CERT` et `APPLE_KEY` sont réglés dans Netlify. Ce dépôt est public : ne jamais y mettre de certificat ni de clé.
+- `netlify.toml` : indique à Netlify de publier `site/` et d'installer les dépendances des fonctions.
+
+Tester : `npm ci`, puis `npm test`. Essayer en local : `node test/serveur.mjs`.
 
 Pour modifier le site, changer les fichiers de `site/` dans une pull request. Une fois Netlify relié au dépôt, chaque fusion dans `main` met le site en ligne.
 

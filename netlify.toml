@@ -1,3 +1,4 @@
-# Netlify publie le dossier site/ tel quel, sans étape de construction.
+# Netlify publie le dossier site/ tel quel. npm ci installe ce qu'il faut aux fonctions de la démo.
 [build]
+  command = "npm ci"
   publish = "site"
