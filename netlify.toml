@@ -2,3 +2,9 @@
 [build]
   command = "npm ci"
   publish = "site"
+
+# Ancienne adresse de la carte du client (la partie après # est gardée par le navigateur)
+[[redirects]]
+  from = "/demo/carte.html"
+  to = "/carte/"
+  force = true

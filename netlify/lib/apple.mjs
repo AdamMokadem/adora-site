@@ -2,6 +2,7 @@
 // APPLE_CERT et APPLE_KEY (format PEM) se règlent dans Netlify, jamais dans ce dépôt public.
 import { createHmac, X509Certificate } from 'node:crypto';
 import http2 from 'node:http2';
+import { getStore } from '@netlify/blobs';
 import { update } from './fiches.mjs';
 
 export const ready = () => !!(process.env.APPLE_CERT && process.env.APPLE_KEY);
@@ -14,6 +15,9 @@ export function creds() {
 }
 export const token = (d, c) => createHmac('sha256', d.key).update(c).digest('base64url');
 export const serial = (id, c) => id + '.' + c;
+// Quelles cartes sont dans quel iPhone : <iPhone>/<fiche>.<carte>
+export const devices = () => getStore({ name: 'demo-appareils', consistency: 'strong' });
+export const oublier = (id, cards) => Promise.all(Object.entries(cards).flatMap(([c, card]) => Object.keys(card.dev ?? {}).map(did => devices().delete(`${did}/${serial(id, c)}`))));
 
 // Prévient chaque iPhone, qui vient ensuite chercher sa carte. Un échec ne bloque pas la caisse.
 export async function push(id, cards) {

@@ -10,14 +10,12 @@
 // Depuis l'accueil : /demo/?nom=<commerce> ouvre la création avec ce nom
 const nom = new URLSearchParams(location.search).get('nom');
 let [id, key] = (location.hash.slice(1) || (nom === null && memo.get('demo')) || '').split('.');
-let shop, cards = {}, view = 'qr', cur = null, stream = null, busy = false, note = '', donnee = false;
+let shop, cards = {}, view = 'qr', cur = null, busy = false, note = '', donnee = false;
 const vue = h => { $('#vue').innerHTML = `<div style="display:grid;gap:20px">${h}</div>`; };
 const err = m => { $('.err').textContent = m; };
-const stop = () => { stream?.getTracks().forEach(t => t.stop()); stream = null; };
 const ids = () => Object.keys(cards);
 const page = p => location.origin + '/demo/' + p;
 
-const here = () => new Promise((ok, no) => navigator.geolocation.getCurrentPosition(p => ok({ lat: p.coords.latitude, lng: p.coords.longitude }), () => no(new Error('Position introuvable. Autorisez-la dans le navigateur, ou décochez la case.')), { enableHighAccuracy: true, timeout: 15e3 }));
 function setup() {
   $('.onglets').hidden = true;
   vue(`<h1>Créez la carte de votre commerce</h1><form id="f" style="display:grid;gap:16px"><label>Nom du commerce<input name="shop" maxlength="28" required autocomplete="off" value="${esc(nom?.slice(0, 28))}"></label>
@@ -32,7 +30,7 @@ function setup() {
   f.onsubmit = async e => {
     e.preventDefault(); const { pres, ...b } = read(), btn = f.querySelector('button'); btn.disabled = true; err('');
     try {
-      const lieu = pres ? await here() : undefined;
+      const lieu = pres ? await ici() : undefined;
       ({ id, key } = await api({ a: 'create', ...b, goal: +b.goal, lieu })); begin();
     } catch (x) { err(x.message); btn.disabled = false; }
   };
@@ -41,8 +39,8 @@ function render() {
   stop(); err('');
   document.querySelectorAll('.onglets button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === view));
   if (view === 'qr') {
-    vue(`<h1>Faites scanner ce code</h1><div class="qr" role="img" aria-label="QR code pour ajouter la carte">${qr(page('carte.html#' + id))}</div><p>Le client ouvre l’appareil photo de son téléphone, vise le code et touche le lien.</p><p id="nb" role="status"></p><button class="go" id="suite" data-v="caisse" hidden>Passer à la caisse</button>
-    <a href="${page('carte.html#' + id)}" target="_blank" rel="noopener">Voir la carte du client sur cet appareil</a>
+    vue(`<h1>Faites scanner ce code</h1><div class="qr" role="img" aria-label="QR code pour ajouter la carte">${qr(location.origin + '/carte/#' + id)}</div><p>Le client ouvre l’appareil photo de son téléphone, vise le code et touche le lien.</p><p id="nb" role="status"></p><button class="go" id="suite" data-v="caisse" hidden>Passer à la caisse</button>
+    <a href="${location.origin + '/carte/#' + id}" target="_blank" rel="noopener">Voir la carte du client sur cet appareil</a>
     <details><summary>Ouvrir la caisse sur un autre appareil</summary><p class="petit">Scannez ce second code avec l’appareil du commerçant. Ne le montrez pas au client : il permet d’ajouter des tampons.</p><div class="qr">${qr(page('#' + id + '.' + key))}</div></details><button class="lien" id="nouveau">Créer une autre démo</button>`);
     compte();
     let sure = false;
@@ -84,25 +82,12 @@ async function scanner() {
   note = ''; donnee = false; cur = null;
   vue(`<h1>Scannez la carte du client</h1><video playsinline muted></video><p id="aide">Visez le code affiché sur le téléphone du client.</p><div id="liste"></div>`);
   list();
-  const v = $('video');
-  try {
-    const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-    if (!v.isConnected) { s.getTracks().forEach(t => t.stop()); return; }
-    stream = s; v.srcObject = s; await v.play();
-  } catch { if (v.isConnected) { v.remove(); $('#aide').textContent = 'L’appareil photo n’est pas disponible. Autorisez-le dans le navigateur, ou choisissez le client ci-dessous.'; } return; }
-  const k = document.createElement('canvas'), x = k.getContext('2d', { willReadFrequently: true });
-  (function look() {
-    if (!v.isConnected) return;
-    if (v.videoWidth) {
-      const r = Math.min(1, 640 / Math.max(v.videoWidth, v.videoHeight)); k.width = v.videoWidth * r; k.height = v.videoHeight * r;
-      x.drawImage(v, 0, 0, k.width, k.height);
-      const hit = jsQR(x.getImageData(0, 0, k.width, k.height).data, k.width, k.height, { inversionAttempts: 'dontInvert' });
-      const [tag, d, c] = hit ? hit.data.split(':') : [];
-      if (tag === 'adora' && d === id && cards[c]) { cur = c; render(); return; }
-      if (hit) $('#aide').textContent = 'Ce code n’est pas une carte de ce commerce.';
-    }
-    setTimeout(look, 150);
-  })();
+  const v = $('video'), ok = await filmer(v, t => {
+    const [tag, d, c] = t.split(':');
+    if (tag === 'adora' && d === id && cards[c]) { cur = c; render(); return true; }
+    $('#aide').textContent = 'Ce code n’est pas une carte de ce commerce.';
+  });
+  if (!ok) { v.remove(); $('#aide').textContent = 'L’appareil photo n’est pas disponible. Autorisez-le dans le navigateur, ou choisissez le client ci-dessous.'; }
 }
 const list = () => { const l = $('#liste'); if (l) l.innerHTML = ids().map(c => `<div class="client"><span><b>${esc(cards[c].name)}</b>, ${stamps(cards[c].st)}</span><button data-client="${esc(c)}">Ouvrir</button></div>`).join('') || '<p>Aucune carte pour l’instant. Montrez d’abord le QR code.</p>'; };
 async function load() {

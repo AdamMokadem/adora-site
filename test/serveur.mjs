@@ -11,13 +11,12 @@ export async function start(port = 0) {
   const { port: bp } = await blobs.start();
   const url = `http://localhost:${bp}`;
   process.env.NETLIFY_BLOBS_CONTEXT = Buffer.from(JSON.stringify({ edgeURL: url, uncachedEdgeURL: url, token: 'local', siteID: 'local' })).toString('base64');
-  const { default: demo } = await import('../netlify/functions/demo.mjs');
-  const { default: wallet } = await import('../netlify/functions/wallet.mjs');
-  const { default: google } = await import('../netlify/functions/google.mjs');
+  const api = {};
+  for (const n of ['demo', 'wallet', 'google', 'acces', 'commerce', 'gestion']) api[n] = (await import(`../netlify/functions/${n}.mjs`)).default;
   const root = new URL('../site', import.meta.url).pathname;
   const web = createServer(async (q, s) => {
     const u = new URL(q.url, 'http://' + q.headers.host);
-    const fn = u.pathname === '/api/demo' ? demo : u.pathname.startsWith('/api/wallet/') ? wallet : u.pathname.startsWith('/api/google/') ? google : null;
+    const fn = api[u.pathname.match(/^\/api\/(\w+)/)?.[1]];
     if (fn) {
       const body = []; for await (const c of q) body.push(c);
       const r = await fn(new Request(u, { method: q.method, headers: q.headers, body: q.method === 'GET' ? undefined : Buffer.concat(body) }));
@@ -31,4 +30,9 @@ export async function start(port = 0) {
   await new Promise(r => web.listen(port, r));
   return { url: `http://localhost:${web.address().port}`, stop: async () => { web.closeAllConnections(); web.close(); await blobs.stop(); } };
 }
-if (process.argv[1] === new URL(import.meta.url).pathname) console.log((await start(8888)).url + '/demo/');
+if (process.argv[1] === new URL(import.meta.url).pathname) {
+  const { conf, empreinte } = await import('../netlify/lib/acces.mjs');
+  conf.gestion = empreinte('local');
+  const { url } = await start(8888);
+  console.log(`${url}/demo/\n${url}/gestion/#local`);
+}

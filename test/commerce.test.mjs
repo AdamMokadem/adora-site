@@ -1,0 +1,151 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
+import { getStore } from '@netlify/blobs';
+import { start } from './serveur.mjs';
+import { conf, empreinte } from '../netlify/lib/acces.mjs';
+import { conf as gconf, secrets } from '../netlify/lib/google.mjs';
+import { boite } from '../netlify/lib/fiches.mjs';
+import { mark, png } from '../netlify/lib/dessin.mjs';
+import nettoyage from '../netlify/functions/demo-nettoyage.mjs';
+
+let srv; const real = globalThis.fetch, calls = [];
+const MDP = 'croissant-beurre', carte = { a: 'reglages', shop: 'Chez Test', type: 'café', bg: '#112233', goal: 2, gift: 'Un café', contact: '1 rue X, 01 02 03 04 05' };
+before(async () => {
+  conf.gestion = empreinte('cle');
+  Object.assign(gconf, { issuer: '338', email: 'x@test' });
+  globalThis.fetch = async (u, o) => {
+    u = String(u);
+    if (u === 'https://oauth2.googleapis.com/token') return Response.json({ access_token: 't' });
+    if (!u.startsWith('https://walletobjects')) return real(u, o);
+    calls.push({ method: o.method, path: u.split('/v1/')[1], body: JSON.parse(o.body) }); return new Response('{}');
+  };
+  srv = await start();
+});
+after(async () => { globalThis.fetch = real; await srv.stop(); });
+const call = async (path, b, headers = {}) => { const r = await real(srv.url + path, { method: b ? 'POST' : 'GET', headers, body: b && JSON.stringify(b) }); return { s: r.status, cookie: r.headers.get('set-cookie')?.split(';')[0], brut: r.headers.get('set-cookie'), ...(await r.json()) }; };
+const gestion = (b, k = 'cle') => call('/api/gestion', b, { 'x-cle': k });
+const acces = b => call('/api/acces', b);
+const moi = (cookie, b) => call('/api/commerce', b, { cookie });
+let n = 0;
+async function ouvrir(pret = true) {
+  const { id, t } = await gestion({ a: 'creer', shop: 'Chez Test' }), email = `g${++n}@test.fr`;
+  const { cookie } = await acces({ a: 'activer', id, t, email, mdp: MDP });
+  if (pret) assert.equal((await moi(cookie, carte)).s, 200);
+  return { id, t, email, cookie };
+}
+
+test('parcours complet : création, carte, client, tampons, récompense', async () => {
+  const { id, t, email, cookie } = await ouvrir(false);
+  assert.equal((await acces({ a: 'rejoindre', id })).s, 403);
+  assert.equal((await moi(cookie, { a: 'message', m: 'x' })).s, 409);
+  assert.equal((await moi(cookie, { ...carte, contact: '' })).s, 400);
+  assert.equal((await moi(cookie, carte)).s, 200);
+  const { c } = await acces({ a: 'rejoindre', id, nom: ' Inès ' });
+  assert.equal((await moi(cookie, { a: 'redeem', c })).s, 409);
+  await moi(cookie, { a: 'stamp', c });
+  assert.equal((await moi(cookie, { a: 'stamp', c })).card.st, 2);
+  assert.equal((await moi(cookie, { a: 'redeem', c })).card.st, 0);
+  const d = await moi(cookie);
+  assert.deepEqual([d.cards[c].name, d.mois.t, d.mois.r, d.role], ['Inès', 2, 1, 'patron']);
+  assert.equal((await call(`/api/commerce?id=${id}&c=${c}`)).card.ev.m, 'Récompense utilisée. Merci et à bientôt !');
+  // L'invitation ne sert qu'une fois, la connexion marche avec le mot de passe
+  assert.equal((await acces({ a: 'activer', id, t, email: 'pirate@test.fr', mdp: MDP })).s, 403);
+  const l = await acces({ a: 'connexion', email: email.toUpperCase(), mdp: MDP });
+  assert.match(l.brut, /HttpOnly; Secure; SameSite=Strict/);
+  assert.equal((await moi(l.cookie)).id, id);
+  assert.equal((await moi(l.cookie, { a: 'sortir' })).s, 200);
+  assert.equal((await moi(l.cookie)).s, 401);
+});
+test('rien ne s’ouvre sans le bon accès et rien de secret ne sort', async () => {
+  const a = await ouvrir(), b = await ouvrir(), { c } = await acces({ a: 'rejoindre', id: a.id });
+  assert.equal((await moi('')).s, 401);
+  assert.equal((await moi('__Host-adora=' + a.id + '.faux', { a: 'stamp', c })).s, 401);
+  assert.equal((await moi(b.cookie, { a: 'stamp', c })).s, 404);
+  assert.equal((await gestion(null, 'non')).s, 403);
+  assert.equal((await gestion({ a: 'supprimer', id: a.id, nom: 'Chez Test' }, '')).s, 403);
+  const { t } = await gestion({ a: 'creer', shop: 'Autre' });
+  assert.equal((await acces({ a: 'activer', id: a.id, t, email: 'z@test.fr', mdp: MDP })).s, 403);
+  const autre = await gestion({ a: 'creer', shop: 'Autre' });
+  assert.equal((await acces({ a: 'activer', ...{ id: autre.id, t: autre.t }, email: a.email, mdp: MDP })).s, 409);
+  assert.equal((await acces({ a: 'activer', id: autre.id, t: autre.t, email: 'y@test.fr', mdp: 'court' })).s, 400);
+  // La démo ne donne pas accès aux vrais commerces
+  for (const x of [{ a: 'join' }, { a: 'stamp', c, key: 'x' }]) assert.equal((await call('/api/demo', { ...x, id: a.id })).s, 404);
+  const brut = await boite('commerces').get(a.id, { type: 'json' });
+  const vu = JSON.stringify([await moi(a.cookie), await call('/api/commerce?id=' + a.id), await gestion()]);
+  for (const s of [brut.mdp, MDP]) assert.ok(!vu.includes(s));
+  assert.ok(!JSON.stringify(brut).includes(a.cookie.split('.')[1]));
+  assert.ok(!JSON.stringify(await call('/api/commerce?id=' + a.id)).includes('01 02 03'));
+});
+test('l’employé ouvre la caisse seulement, et son accès se retire', async () => {
+  const { id, cookie } = await ouvrir(), { c } = await acces({ a: 'rejoindre', id }), { t } = await moi(cookie, { a: 'inviter', nom: 'Marie' });
+  assert.equal((await acces({ a: 'activer', id, t, email: 'm@test.fr', mdp: MDP })).s, 403);
+  const e = await acces({ a: 'entrer', id, t });
+  assert.equal((await acces({ a: 'entrer', id, t })).s, 403);
+  assert.equal((await moi(e.cookie, { a: 'stamp', c })).card.st, 1);
+  for (const x of [{ a: 'message', m: 'x' }, carte, { a: 'effacer', c }, { a: 'inviter', nom: 'x' }]) assert.equal((await moi(e.cookie, x)).s, 403);
+  const { equipe } = await moi(cookie);
+  assert.equal((await moi(e.cookie)).equipe, undefined);
+  assert.equal(equipe[0].nom, 'Marie');
+  await moi(cookie, { a: 'retirer', s: equipe[0].s });
+  assert.equal((await moi(e.cookie, { a: 'stamp', c })).s, 401);
+});
+test('nouveau mot de passe : l’ancien et les anciens téléphones ne marchent plus', async () => {
+  const { id, email, cookie } = await ouvrir(), { t } = await gestion({ a: 'inviter', id });
+  const r = await acces({ a: 'activer', id, t, email: 'neuf@test.fr', mdp: 'pain-au-chocolat' });
+  assert.equal((await moi(r.cookie)).s, 200);
+  assert.equal((await moi(cookie)).s, 401);
+  assert.equal((await acces({ a: 'connexion', email, mdp: MDP })).s, 403);
+  assert.equal((await acces({ a: 'connexion', email: 'neuf@test.fr', mdp: MDP })).s, 403);
+  for (let i = 0; i < 9; i++) await acces({ a: 'connexion', email: 'neuf@test.fr', mdp: 'x' });
+  assert.equal((await acces({ a: 'connexion', email: 'neuf@test.fr', mdp: 'pain-au-chocolat' })).s, 429);
+});
+test('pause et suppression', async () => {
+  const { id, email, cookie } = await ouvrir(), { c } = await acces({ a: 'rejoindre', id });
+  await gestion({ a: 'pause', id, off: true });
+  assert.equal((await moi(cookie, { a: 'stamp', c })).s, 403);
+  assert.equal((await acces({ a: 'rejoindre', id })).s, 403);
+  await gestion({ a: 'pause', id, off: false });
+  assert.equal((await moi(cookie, { a: 'stamp', c })).s, 200);
+  assert.equal((await gestion({ a: 'supprimer', id, nom: 'Autre' })).s, 400);
+  assert.equal((await gestion({ a: 'supprimer', id, nom: 'Chez Test' })).s, 200);
+  assert.equal((await moi(cookie)).s, 401);
+  assert.equal((await call('/api/commerce?id=' + id)).s, 404);
+  assert.equal((await acces({ a: 'connexion', email, mdp: MDP })).s, 403);
+});
+test('le logo et les réglages arrivent sur les cartes', async () => {
+  const { id, cookie } = await ouvrir(), { c } = await acces({ a: 'rejoindre', id });
+  const rouge = png('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><rect width="9" height="9" fill="red"/></svg>', 160), logo = 'data:image/png;base64,' + rouge.toString('base64');
+  assert.notDeepEqual(png(mark({ logo }), 36), png(mark({ logo: 'data:image/png;base64,iVBORw0KGgo' }), 36));
+  for (const x of ['data:image/svg+xml;base64,AAAA', logo + '"/><script>', 'x'.repeat(1e5)]) assert.equal((await moi(cookie, { ...carte, logo: x })).s, 400);
+  await secrets().set('google', generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } }).privateKey);
+  assert.equal((await real(`${srv.url}/api/google/carte?id=${id}&c=${c}`, { redirect: 'manual' })).status, 302);
+  assert.equal(calls[0].body.id, '338.commerce-' + id);
+  assert.equal(calls[1].body.validTimeInterval, undefined);
+  calls.length = 0;
+  await moi(cookie, { ...carte, goal: 8, logo });
+  assert.deepEqual(calls.map(x => x.path), ['loyaltyClass/338.commerce-' + id, `loyaltyObject/338.carte-${id}.${c}`]);
+  assert.equal(calls[1].body.loyaltyPoints.balance.string, '0/8');
+  const { shop } = await call('/api/commerce?id=' + id);
+  assert.equal((await real(srv.url + shop.logo)).headers.get('content-type'), 'image/png');
+  await moi(cookie, { ...carte, goal: 8 });
+  assert.ok((await call('/api/commerce?id=' + id)).shop.logo);
+  // Un message à tous ne fait qu'un appel, quel que soit le nombre de clients
+  calls.length = 0; await moi(cookie, { a: 'message', m: 'Bonjour' });
+  assert.deepEqual(calls.map(x => x.path), [`loyaltyClass/338.commerce-${id}/addMessage`]);
+  calls.length = 0; await moi(cookie, { a: 'effacer', c });
+  assert.equal(calls[0].body.state, 'EXPIRED');
+  assert.equal((await call(`/api/commerce?id=${id}&c=${c}`)).s, 404);
+});
+test('le nettoyage garde les vrais commerces et en fait une copie', async () => {
+  const { id } = await ouvrir();
+  await getStore('demo-appareils').set('tel/' + id + '.x', '1');
+  await boite('sauvegardes').set('20200101/' + id, '{}');
+  await nettoyage();
+  assert.equal((await call('/api/commerce?id=' + id)).s, 200);
+  assert.equal(await getStore('demo-appareils').get('tel/' + id + '.x'), '1');
+  const { blobs } = await boite('sauvegardes').list();
+  assert.ok(blobs.some(b => b.key.endsWith(id)) && !blobs.some(b => b.key.startsWith('2020')));
+  process.env.CONTEXT = 'deploy-preview';
+  try { assert.equal(await boite('commerces').get(id), null); } finally { delete process.env.CONTEXT; }
+});

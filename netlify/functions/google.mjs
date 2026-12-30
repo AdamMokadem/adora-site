@@ -1,22 +1,22 @@
 // Carte Google Wallet : le lien « ajouter », les images que Google vient chercher et la réception de la clé
-import { Refus, cardOf, read, update } from '../lib/fiches.mjs';
-import { accessToken, classId, client, conf, image, objectId, progress, ready, secrets, sign } from '../lib/google.mjs';
+import { Refus, cardOf, debut, estCommerce, read, update } from '../lib/fiches.mjs';
+import { accessToken, classId, classe, client, conf, objectId, progress, ready, secrets, sign, textes } from '../lib/google.mjs';
 import { mark, png, strip } from '../lib/dessin.mjs';
 
 async function add(url) {
   const id = url.searchParams.get('id'), c = url.searchParams.get('c'), d = await read(id), card = cardOf(d, c);
-  const { key, call } = await client(), day = id.slice(0, 8).replace(/(....)(..)/, '$1-$2-');
+  const { key, call } = await client();
   const put = async (type, body) => {
     let r = await call('POST', type, body);
     if (r.status === 409) r = await call('PATCH', `${type}/${body.id}`, body);
     if (!r.ok) throw new Error(`Google refuse ${type} : ${r.status} ${await r.text()}`);
   };
-  await put('loyaltyClass', { id: classId(id), issuerName: d.shop, programName: 'Carte de fidélité', programLogo: image(url.origin, id, 'logo'), hexBackgroundColor: d.bg, reviewStatus: 'UNDER_REVIEW' });
+  await put('loyaltyClass', { id: classId(id), ...classe(d, id, url.origin) });
   await put('loyaltyObject', {
     id: objectId(id, c), classId: classId(id), state: 'ACTIVE', ...progress(d, id, card.st, url.origin),
     barcode: { type: 'QR_CODE', value: `adora:${id}:${c}` },
-    textModulesData: [{ id: 'cadeau', header: `Au bout de ${d.goal} tampons`, body: d.gift }],
-    validTimeInterval: { end: { date: new Date(Date.parse(day) + 7 * 864e5).toISOString() } },
+    ...textes(d),
+    ...(!estCommerce(id) && { validTimeInterval: { end: { date: new Date(debut(id) + 7 * 864e5).toISOString() } } }),
   });
   await update(id, x => { cardOf(x, c).g = 1; });
   const jwt = sign({ iss: conf.email, aud: 'google', typ: 'savetowallet', iat: Math.floor(Date.now() / 1000), origins: [], payload: { loyaltyObjects: [{ id: objectId(id, c), classId: classId(id) }] } }, key);
@@ -43,8 +43,9 @@ export default async req => {
   const url = new URL(req.url);
   try {
     if (url.pathname === '/api/google/cle') return req.method === 'POST' ? await receive(req) : new Response(null, { status: 405 });
+    if (url.pathname === '/api/google/image') return await picture(url);
     if (!await ready()) return new Response(null, { status: 404 });
-    return url.pathname === '/api/google/image' ? await picture(url) : await add(url);
+    return await add(url);
   } catch (e) {
     if (e instanceof Refus) return new Response(e.message, { status: e.status });
     if (e instanceof SyntaxError) return new Response('Fichier illisible.', { status: 400 });
