@@ -13,10 +13,11 @@ export async function start(port = 0) {
   process.env.NETLIFY_BLOBS_CONTEXT = Buffer.from(JSON.stringify({ edgeURL: url, uncachedEdgeURL: url, token: 'local', siteID: 'local' })).toString('base64');
   const { default: demo } = await import('../netlify/functions/demo.mjs');
   const { default: wallet } = await import('../netlify/functions/wallet.mjs');
+  const { default: google } = await import('../netlify/functions/google.mjs');
   const root = new URL('../site', import.meta.url).pathname;
   const web = createServer(async (q, s) => {
     const u = new URL(q.url, 'http://' + q.headers.host);
-    const fn = u.pathname === '/api/demo' ? demo : u.pathname.startsWith('/api/wallet/') ? wallet : null;
+    const fn = u.pathname === '/api/demo' ? demo : u.pathname.startsWith('/api/wallet/') ? wallet : u.pathname.startsWith('/api/google/') ? google : null;
     if (fn) {
       const body = []; for await (const c of q) body.push(c);
       const r = await fn(new Request(u, { method: q.method, headers: q.headers, body: q.method === 'GET' ? undefined : Buffer.concat(body) }));

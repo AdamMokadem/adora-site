@@ -1,12 +1,13 @@
 // Démo à deux téléphones : une fiche par démonstration, sans donnée personnelle, effacée après 7 jours.
 import { Refus, cardOf, rand, read, store, update } from '../lib/fiches.mjs';
 import { push, ready } from '../lib/apple.mjs';
+import * as google from '../lib/google.mjs';
 
 const TYPES = ['boulangerie', 'café', 'restaurant', 'coiffeur', 'fleuriste', 'autre'];
 const MAX_CARDS = 50, MAX_DEMOS = 500;
 const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'cache-control': 'no-store' } });
-const pub = ({ shop, type, bg, goal, gift }) => ({ shop, type, bg, goal, gift, wallet: ready() });
+const pub = async ({ shop, type, bg, goal, gift }) => ({ shop, type, bg, goal, gift, wallet: ready(), google: await google.ready() });
 // Les jetons de notification des iPhone (dev) ne sortent jamais du serveur
 const face = ({ name, st, ev }) => ({ name, st, ev });
 const note = (card, m) => { card.ev = { i: (card.ev?.i ?? 0) + 1, m }; card.up = Date.now(); };
@@ -69,17 +70,17 @@ export default async req => {
       const q = new URL(req.url).searchParams;
       if (!q.has('id')) return json({ wallet: ready() });
       const d = await read(q.get('id'));
-      if (q.has('c')) return json({ shop: pub(d), card: face(cardOf(d, q.get('c'))) });
+      if (q.has('c')) return json({ shop: await pub(d), card: face(cardOf(d, q.get('c'))) });
       const key = req.headers.get('x-cle');
-      if (!key) return json({ shop: pub(d) });
+      if (!key) return json({ shop: await pub(d) });
       checkKey(d, key);
-      return json({ shop: pub(d), cards: Object.fromEntries(Object.entries(d.cards).map(([c, card]) => [c, face(card)])) });
+      return json({ shop: await pub(d), cards: Object.fromEntries(Object.entries(d.cards).map(([c, card]) => [c, face(card)])) });
     }
     if (req.method !== 'POST') throw new Refus(405, 'Méthode refusée.');
     const b = await req.json().catch(() => null);
     if (!b || typeof b !== 'object' || !Object.hasOwn(actions, b.a)) throw new Refus(400, 'Demande incomprise.');
     const { pushed, ...out } = await actions[b.a](b);
-    if (pushed) await push(b.id, pushed);
+    if (pushed) await Promise.all([push(b.id, pushed), google.push(b.id, pushed, new URL(req.url).origin)]);
     return json(out);
   } catch (e) {
     if (e instanceof Refus) return json({ error: e.message }, e.status);
