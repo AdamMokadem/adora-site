@@ -54,7 +54,7 @@ const actions = {
     if (Object.keys(d.cards).length >= MAX_CARDS) throw new Refus(429, 'Ce commerce ne peut plus ajouter de cartes pour l’instant.');
     const c = rand(9);
     d.num = (d.num ?? 0) + 1;
-    d.cards[c] = { name: text(nom, 30) || 'Client ' + d.num, st: 0, cree: Date.now() };
+    d.cards[c] = { name: text(nom, 30) || 'Client ' + d.num, st: d.accueil ?? 0, cree: Date.now() };
     return { c };
   }),
 };

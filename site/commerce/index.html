@@ -100,9 +100,10 @@ function premiersPas() {
     { t: 'Essayez la carte sur votre téléphone', p: 'Scannez votre QR code, comme le fera un client.', ok: c.length, v: 'qr', b: 'Afficher mon QR code' },
     { t: 'Ajoutez un premier tampon', p: 'Visez le code de cette carte avec l’appareil photo de la caisse.', ok: c.some(x => x.vu) },
     { t: 'Posez l’affiche près de la caisse', p: 'Vos clients la scannent pour prendre la carte.', ok: memo.get('affiche-' + moi.id), v: 'qr', b: 'Voir l’affiche' },
+    { t: 'Activez la relance automatique', p: 'Un client qui ne vient plus reçoit votre message tout seul.', ok: moi.relance, page: 'relance', b: 'Choisir le message' },
   ], i = pas.findIndex(x => !x.ok);
   if (!patron() || i < 0 || memo.get('guide-' + moi.id)) return '';
-  return `<section class="guide" aria-label="Premiers pas"><h2>Premiers pas</h2><ol>${pas.map((x, n) => `<li class="${x.ok ? 'ok' : n === i ? 'ici' : ''}"><b>${x.t}</b>${n === i ? `<br>${x.p}` : x.ok ? '<span class="lecteur"> (fait)</span>' : ''}</li>`).join('')}</ol>${pas[i].v ? `<button class="go" data-v="${pas[i].v}">${pas[i].b}</button>` : ''}<button class="lien" data-masquer>Masquer</button></section>`;
+  return `<section class="guide" aria-label="Premiers pas"><h2>Premiers pas</h2><ol>${pas.map((x, n) => `<li class="${x.ok ? 'ok' : n === i ? 'ici' : ''}"><b>${x.t}</b>${n === i ? `<br>${x.p}` : x.ok ? '<span class="lecteur"> (fait)</span>' : ''}</li>`).join('')}</ol>${pas[i].b ? `<button class="go" ${pas[i].v ? 'data-v' : 'data-page'}="${pas[i].v ?? pas[i].page}">${pas[i].b}</button>` : ''}<button class="lien" data-masquer>Masquer</button></section>`;
 }
 
 // --- Caisse
@@ -163,7 +164,7 @@ function liste() {
 function partager() {
   const n = Object.keys(moi.cards).length;
   vue(`<h1>Faites scanner ce code</h1><div class="qr" role="img" aria-label="QR code pour ajouter la carte">${qr(url())}</div><p>Le client ouvre l’appareil photo de son téléphone, vise le code et touche le lien.${n ? ` ${pl(n, 'client')} ${n > 1 ? 'ont' : 'a'} déjà votre carte.` : ''}</p><button class="go" id="imprimer">Imprimer l’affiche</button><button id="copier">${navigator.share ? 'Envoyer le lien' : 'Copier le lien'}</button><p id="ok" role="status"></p>
-  <div class="affiche" aria-hidden="true" style="--c:${esc(moi.shop.bg)};--t:${ink(moi.shop.bg)}"><div class="haut"><b>${esc(moi.shop.shop)}</b><p>Votre carte de fidélité, dans votre téléphone</p></div><div class="code">${qr(url())}</div><p class="cadeau"><b>${esc(moi.shop.gift)}</b> au bout de ${moi.shop.goal} tampons</p><ol><li>Ouvrez l’appareil photo</li><li>Visez le code</li><li>Ajoutez la carte</li></ol><p class="pied">Aucune application à installer</p></div>`);
+  <div class="affiche" aria-hidden="true" style="--c:${esc(moi.shop.bg)};--t:${ink(moi.shop.bg)}"><div class="haut"><b>${esc(moi.shop.shop)}</b><p>Votre carte de fidélité, dans votre téléphone</p></div><div class="code">${qr(url())}</div><p class="cadeau"><b>${esc(moi.shop.gift)}</b> au bout de ${moi.shop.goal} tampons${moi.shop.accueil ? `<br>${bienvenue(moi.shop.accueil)}` : ''}</p><ol><li>Ouvrez l’appareil photo</li><li>Visez le code</li><li>Ajoutez la carte</li></ol><p class="pied">Aucune application à installer</p></div>`);
   $('#imprimer').onclick = () => { memo.set('affiche-' + moi.id, '1'); print(); };
   $('#copier').onclick = async () => {
     if (navigator.share) return navigator.share({ title: 'Carte de fidélité ' + moi.shop.shop, url: url() }).catch(() => {});
@@ -177,7 +178,7 @@ const bulle = m => `<div class="message">${moi.shop.logo ? `<img class="rond" sr
 function ecrire(b = { m: '', cible: 'tous' }) {
   const n = moi.cibles, exemple = 'Ce week-end, toutes les pizzas à 5 €';
   if (!n.tous) return vue('<h1>Écrire à vos clients</h1><p>Personne n’a encore votre carte. Faites d’abord scanner le QR code, puis revenez écrire votre message.</p><button class="go" data-v="qr">Afficher le QR code</button>');
-  vue(`<h1>Écrire à vos clients</h1><form id="m" class="pile"><fieldset class="choix"><legend>À qui ?</legend>${Object.entries(CIBLES).map(([k, t]) => `<label><input type="radio" name="cible" value="${k}"${k === b.cible ? ' checked' : ''}${n[k] ? '' : ' disabled'}><span>${t}</span><b>${n[k]}</b></label>`).join('')}</fieldset><label>Message<textarea name="m" rows="3" maxlength="120" required aria-describedby="reste" placeholder="${exemple}">${esc(b.m)}</textarea></label><p class="petit" id="reste"></p><div id="bulle"></div><button class="go">Relire avant d’envoyer</button></form>${moi.msgs.length ? `<h2>Derniers messages</h2>${moi.msgs.map(x => `<div class="client"><span><b>${esc(x.m)}</b><br>${quand(x.t)}, ${pl(x.sent, 'client')}</span></div>`).join('')}` : ''}<p class="petit">Le message arrive sur les cartes installées dans un Wallet. Gardez-le pour les vraies nouvelles : trop de messages font supprimer la carte. Sur Android, Google limite à 3 notifications par jour, tampons compris.</p>`);
+  vue(`<h1>Écrire à vos clients</h1><form id="m" class="pile"><fieldset class="choix"><legend>À qui ?</legend>${Object.entries(CIBLES).map(([k, t]) => `<label><input type="radio" name="cible" value="${k}"${k === b.cible ? ' checked' : ''}${n[k] ? '' : ' disabled'}><span>${t}</span><b>${n[k]}</b></label>`).join('')}</fieldset><label>Message<textarea name="m" rows="3" maxlength="120" required aria-describedby="reste" placeholder="${exemple}">${esc(b.m)}</textarea></label><p class="petit" id="reste"></p><div id="bulle"></div><button class="go">Relire avant d’envoyer</button></form>${moi.msgs.length ? `<h2>Derniers messages</h2>${moi.msgs.map(x => `<div class="client"><span><b>${esc(x.m)}</b><br>${quand(x.t)}, ${pl(x.sent, 'client')}</span></div>`).join('')}` : ''}${rang('relance')}<p class="petit">Le message arrive sur les cartes installées dans un Wallet. Gardez-le pour les vraies nouvelles : trop de messages font supprimer la carte. Sur Android, Google limite à 3 notifications par jour, tampons compris.</p>`);
   const voir = () => { const m = $('#m textarea').value; $('#reste').textContent = `${pl(m.length, 'caractère')} sur 120`; $('#bulle').innerHTML = bulle(m || exemple); };
   $('#m').oninput = voir; voir();
   $('#m').onsubmit = e => { e.preventDefault(); const x = Object.fromEntries(new FormData(e.target)); if (x.m.trim()) relire(x); };
@@ -267,14 +268,37 @@ const PAGES = {
   adresse: { t: 'Adresse et téléphone', neuf: 'Où vous trouver', vu: () => contact()[0], html: () => `<div class="adresse"><label>Adresse du commerce<input name="adresse" maxlength="95" autocomplete="off" required role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="lieux" aria-describedby="position" placeholder="12 rue des Halles" value="${esc(contact()[0])}"></label><ul id="lieux" role="listbox" aria-label="Adresses proposées" hidden></ul></div><p class="petit" id="position" role="status">${moi.lieu ? 'La carte se propose sur l’écran verrouillé des iPhone près de cette adresse.' : 'Écrivez l’adresse, puis choisissez-la dans la liste. La carte se proposera sur l’écran verrouillé des iPhone à proximité.'}</p><label>Téléphone du commerce<input name="tel" type="tel" maxlength="20" autocomplete="tel" required aria-describedby="dos" value="${esc(contact()[1])}"></label><p class="petit" id="dos">L’adresse et le téléphone s’affichent au dos de la carte.</p>` },
 };
 const ETAPES = Object.keys(PAGES);
+// Trois réglages facultatifs, enregistrés chacun de son côté. `lire` rend ce qui part au serveur.
+const bienvenue = n => `${stamps(n)} ${n > 1 ? 'offerts' : 'offert'} pour commencer`;
+const FIDELITE = {
+  relance: {
+    t: 'Relance automatique', vu: () => (moi.relance ? `Après ${moi.relance.j} jours sans visite` : 'Désactivée'), dit: () => (!moi.relance ? 'Relance désactivée.' : moi.demain ? `Relance activée. ${pl(moi.demain, 'client')} ${moi.demain > 1 ? 'recevront' : 'recevra'} ce message au prochain envoi.` : 'Relance activée. Personne n’est à relancer pour l’instant.'),
+    html: () => `<p>Un client qui ne vient plus reçoit votre message, le matin. Une seule fois : il faut qu’il revienne pour pouvoir être relancé.</p>${moi.mois.l ? `<dl class="chiffres"><div><dt>${moi.mois.l > 1 ? 'Relances' : 'Relance'} ce mois</dt><dd>${moi.mois.l}</dd></div><div><dt>Revenus ensuite ce mois</dt><dd>${moi.mois.v}</dd></div></dl>` : ''}<fieldset class="choix"><legend>Quand ?</legend>${[0, 15, 30, 60].map(j => `<label><input type="radio" name="j" value="${j}"${j === (moi.relance?.j ?? 0) ? ' checked' : ''}><span>${j ? `Après ${j} jours sans visite` : 'Jamais'}</span></label>`).join('')}</fieldset><div id="texte" class="pile"><label>Message<textarea name="m" rows="3" maxlength="120" required>${esc(moi.relance?.m ?? 'Cela fait un moment ! Votre carte vous attend, passez nous voir.')}</textarea></label><div id="bulle"></div></div>`,
+    voir: f => { $('#texte').hidden = f.m.disabled = f.j.value === '0'; $('#bulle').innerHTML = bulle(f.m.value); },
+    lire: f => ({ relance: { j: +f.j.value, m: f.m.value } }),
+  },
+  accueil: {
+    t: 'Tampons de bienvenue', vu: () => (moi.shop.accueil ? bienvenue(moi.shop.accueil) : 'Aucun'), dit: () => 'Enregistré pour les prochains clients. Réimprimez l’affiche pour l’annoncer.',
+    html: () => `<p>Une carte déjà commencée donne envie de la finir. Pour ne pas y perdre, demandez autant de tampons en plus : 10 avec 2 offerts, c’est toujours 8 passages.</p><div id="apercu"></div><fieldset class="choix"><legend>À l’ajout de la carte</legend>${[0, 1, 2, 3].filter(n => n < moi.shop.goal).map(n => `<label><input type="radio" name="n" value="${n}"${n === (moi.shop.accueil ?? 0) ? ' checked' : ''}><span>${n ? `${stamps(n)} ${n > 1 ? 'offerts' : 'offert'}` : 'Aucun tampon offert'}</span></label>`).join('')}</fieldset>`,
+    voir: f => { $('#apercu').innerHTML = pass(moi.shop, +f.n.value, '', undefined, 104); },
+    lire: f => ({ accueil: +f.n.value }),
+  },
+  avis: {
+    t: 'Avis Google', vu: () => (moi.shop.avis ? 'Lien ajouté sur la carte' : 'Ajouter votre lien'), dit: () => (moi.shop.avis ? 'Lien enregistré. Il s’affiche au dos des cartes.' : 'Lien retiré.'),
+    html: () => `<p>Vos clients trouvent le lien au dos de leur carte et peuvent vous laisser un avis.</p><label>Lien d’avis Google<input name="u" type="url" maxlength="400" autocomplete="off" placeholder="https://g.page/r/…" value="${esc(moi.shop.avis)}"></label><p class="petit">Sur un ordinateur, ouvrez votre fiche sur business.google.com, puis « Voir les avis ». Touchez l’icône de partage à côté de « Recevoir plus d’avis », et copiez le lien. Laissez vide pour le retirer.</p><p class="petit">N’offrez rien en échange d’un avis : Google l’interdit.</p>`,
+    lire: f => ({ avis: f.u.value.trim() }),
+  },
+};
+const rang = (p, s) => { const x = PAGES[p] ?? FIDELITE[p]; return `<button class="rang" data-page="${p}"><span><b>${x.t}</b><br>${esc(x.vu(s))}</span></button>`; };
 const carte = () => ({ type: 'boulangerie', bg: '#123b46', goal: 10, gift: '', ...Object.fromEntries(Object.entries(moi.shop).filter(([, v]) => v !== undefined)), ...brouillon });
 const retour = '<button class="lien" data-page="">‹ Réglages</button>';
 function regler() {
   if (PAGES[page]) return modifier(page);
+  if (FIDELITE[page]) return fideliser(page);
   if (page === 'equipe') return equipe();
   if (page === 'installer') return vue(`${patron() ? retour : ''}<h1>Installer Adora</h1>${/iPhone|iPad/.test(navigator.userAgent) ? `<ol class="etapes"><li>Ouvrez cette page dans Safari.</li><li>Touchez le bouton Partager, le carré avec une flèche vers le haut. Il est parfois rangé derrière les trois points.</li><li>Choisissez « Sur l’écran d’accueil », puis « Ajouter ».</li></ol><p>${patron() ? 'À la première ouverture, reconnectez-vous avec votre e-mail et votre mot de passe.' : 'À la première ouverture, demandez un nouveau code d’accès au gérant et touchez « Scanner un code d’accès ».'}</p>` : '<ol class="etapes"><li>Ouvrez cette page dans Chrome.</li><li>Ouvrez le menu, les trois points en haut à droite.</li><li>Choisissez « Ajouter à l’écran d’accueil » ou « Installer l’application ».</li></ol>'}<button class="go" data-v="caisse">Retour à la caisse</button>`);
-  const s = carte(), rang = (p, t, vu) => `<button class="rang" data-page="${p}"><span><b>${t}</b><br>${esc(vu)}</span></button>`;
-  vue(`<h1>Réglages</h1>${pass(s, 3, '', undefined, 104)}<div><h2>Votre carte</h2>${ETAPES.map(p => rang(p, PAGES[p].t, PAGES[p].vu(s))).join('')}</div><div><h2>Votre compte</h2>${rang('equipe', 'Équipe', moi.equipe.length ? moi.equipe.map(e => e.nom).join(', ') : 'Donner un accès à un employé')}${appli ? '' : '<button class="rang" data-installer><span><b>Installer Adora</b><br>L’icône sur votre écran d’accueil</span></button>'}<a class="rang" href="/aide.html#commerce"><span><b>Mode d’emploi</b><br>Et nous contacter</span></a></div><button id="sortir">Se déconnecter</button>`);
+  const s = carte();
+  vue(`<h1>Réglages</h1>${pass(s, 3, '', undefined, 104)}<div><h2>Votre carte</h2>${ETAPES.map(p => rang(p, s)).join('')}</div><div><h2>Faire revenir vos clients</h2>${Object.keys(FIDELITE).map(p => rang(p)).join('')}</div><div><h2>Votre compte</h2><button class="rang" data-page="equipe"><span><b>Équipe</b><br>${esc(moi.equipe.length ? moi.equipe.map(e => e.nom).join(', ') : 'Donner un accès à un employé')}</span></button>${appli ? '' : '<button class="rang" data-installer><span><b>Installer Adora</b><br>L’icône sur votre écran d’accueil</span></button>'}<a class="rang" href="/aide.html#commerce"><span><b>Mode d’emploi</b><br>Et nous contacter</span></a></div><button id="sortir">Se déconnecter</button>`);
   $('#sortir').onclick = async () => { try { await api({ a: 'sortir' }); connexion(); } catch (e) { perdu(e); } };
 }
 function modifier(p) {
@@ -305,6 +329,15 @@ function modifier(p) {
     if (neuf) return ouvrir();
     await charger(); aller('reglages', {}, true);
     $('#vue h1').insertAdjacentHTML('afterend', '<p class="reussi" role="status">Carte enregistrée. Les téléphones des clients se mettent à jour.</p>');
+  });
+}
+function fideliser(p) {
+  const x = FIDELITE[p];
+  vue(`${retour}<h1>${x.t}</h1><form id="f" class="pile">${x.html()}<button class="go">Enregistrer</button></form>`);
+  const f = $('#f'); f.oninput = () => x.voir?.(f); x.voir?.(f);
+  envoyer(f, async () => {
+    await api({ a: 'fideliser', ...x.lire(f) }); await charger(); aller('reglages', {}, true);
+    $('#vue h1').insertAdjacentHTML('afterend', `<p class="reussi" role="status">${x.dit()}</p>`);
   });
 }
 function equipe() {

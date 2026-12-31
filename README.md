@@ -9,6 +9,7 @@ Site vitrine d'Adora, la carte de fidélité dans Apple Wallet et Google Wallet.
 - `site/demo/` : la démo à deux téléphones (`/demo/`). `qrcode.js` (MIT) dessine les QR codes et `jsqr.js` (Apache 2.0) les lit.
 - `netlify/functions/` : `demo.mjs` garde les cartes de la démo, `demo-nettoyage.mjs` les efface après 7 jours et copie chaque jour les vrais commerces (copies gardées 14 jours).
 - `netlify/functions/acces.mjs` (connexion, invitations, nouveaux clients), `commerce.mjs` (l'espace commerçant) et `gestion.mjs` (la page de gestion). Les règles des tampons sont dans `netlify/lib/caisse.mjs`, communes avec la démo.
+- `netlify/functions/relances.mjs` : chaque matin (9 h UTC), écrit une fois aux clients absents des commerces qui ont activé la relance. Netlify ne la lance que sur le site publié, pas sur les aperçus.
 - Données des vrais commerces : une fiche par commerce dans Netlify Blobs, à Francfort. Les aperçus de pull request ont leurs propres fiches, séparées de la production.
 - Clé de gestion : seule son empreinte est dans `netlify/lib/acces.mjs`. Pour la changer, tirer 32 octets au hasard et remplacer l'empreinte.
 - `netlify/functions/wallet.mjs` : la vraie carte Apple Wallet (fichier `.pkpass` et mises à jour). Elle s'active quand `APPLE_CERT` et `APPLE_KEY` sont réglés dans Netlify. Ce dépôt est public : ne jamais y mettre de certificat ni de clé.

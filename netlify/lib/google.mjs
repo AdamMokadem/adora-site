@@ -37,7 +37,8 @@ export const progress = (d, id, st, origin) => {
   return { loyaltyPoints: { label: 'Tampons', balance: { string: `${n}/${d.goal}` } }, heroImage: image(origin, id, 'bande', `&n=${n}&v=${d.v ?? 0}`) };
 };
 
-export const classe = (d, id, origin) => ({ issuerName: d.shop, programName: 'Carte de fidélité', programLogo: image(origin, id, 'logo', '&v=' + (d.v ?? 0)), hexBackgroundColor: d.bg, reviewStatus: 'UNDER_REVIEW' });
+// Google garde un champ absent de la demande : null retire le lien d'avis
+export const classe = (d, id, origin) => ({ ...(d.avis !== undefined && { linksModuleData: d.avis && { uris: [{ id: 'avis', uri: d.avis, description: 'Laisser un avis sur Google' }] } }), issuerName: d.shop, programName: 'Carte de fidélité', programLogo: image(origin, id, 'logo', '&v=' + (d.v ?? 0)), hexBackgroundColor: d.bg, reviewStatus: 'UNDER_REVIEW' });
 export const textes = d => ({ textModulesData: [{ id: 'cadeau', header: `Au bout de ${d.goal} tampons`, body: d.gift }, ...(d.contact ? [{ id: 'contact', header: d.shop, body: d.contact }] : [])] });
 
 const verifie = async (quoi, r) => { if (!r.ok) console.error('Google refuse', quoi, r.status, await r.text()); };

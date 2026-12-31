@@ -30,6 +30,9 @@ export function reglages(b) {
   return { shop, type: b.type, bg: b.bg, goal, gift, lieu: place(b.lieu) };
 }
 
+// Totaux du mois : t tampons, r récompenses, l relances, v clients revenus après une relance
+export const mois = (t = Date.now()) => new Date(t).toLocaleDateString('sv', { timeZone: 'Europe/Paris' }).slice(0, 7);
+export const compter = (d, quoi, n = 1) => { const m = (d.mois ??= {})[mois()] ??= { t: 0, r: 0 }; m[quoi] = Math.max(0, (m[quoi] ?? 0) + n); };
 const stamps = n => n + (n > 1 ? ' tampons' : ' tampon');
 const note = (card, m) => { card.ev = { i: (card.ev?.i ?? 0) + 1, m }; card.up = Date.now(); };
 export function tampon(d, c, n) {
@@ -45,6 +48,10 @@ export function recompense(d, c) {
   note(card, 'Récompense utilisée. Merci et à bientôt !');
   return card;
 }
+// Clients à relancer : absents depuis `j` jours, avec une carte dans un Wallet, et pas déjà relancés depuis leur dernier passage.
+// Un client jamais revenu compte à partir du jour où il a pris la carte.
+export const passage = c => c.vu ?? c.cree ?? 0;
+export const aRelancer = d => (!d.relance || d.off ? [] : Object.entries(d.cards).filter(([, c]) => (c.g || Object.keys(c.dev ?? {}).length) && Date.now() - passage(c) > d.relance.j * 864e5 && !(c.rel > passage(c))));
 export function message(d, v, cartes = Object.values(d.cards)) {
   const m = text(v, 120);
   if (!m) throw new Refus(400, 'Écrivez un message.');
