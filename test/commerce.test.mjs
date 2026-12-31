@@ -115,6 +115,23 @@ test('l’adresse se choisit dans une liste et donne le lieu de proximité', asy
   const { t } = await moi(cookie, { a: 'inviter', nom: 'Marie' }), e = await acces({ a: 'entrer', id, t });
   assert.equal((await moi(e.cookie, { a: 'situer', q: 'x rue' })).s, 403);
 });
+test('un message ciblé ne touche que les bons clients', async () => {
+  const { id, cookie } = await ouvrir(), cartes = [];
+  for (const nom of ['Prêt', 'Absent', 'Récent']) cartes.push((await acces({ a: 'rejoindre', id, nom })).c);
+  const [pret, absent, recent] = cartes, lire = c => call(`/api/commerce?id=${id}&c=${c}`).then(d => d.card.ev?.m);
+  for (let i = 0; i < 2; i++) await moi(cookie, { a: 'stamp', c: pret });
+  const d = await boite('commerces').get(id, { type: 'json' });
+  d.cards[absent].cree -= 40 * 864e5; await boite('commerces').setJSON(id, d);
+  assert.deepEqual((await moi(cookie)).cibles, { tous: 3, absents: 1, prets: 1 });
+  assert.equal((await moi(cookie, { a: 'message', m: 'Revenez !', cible: 'absents' })).sent, 1);
+  assert.deepEqual([await lire(absent), await lire(recent)], ['Revenez !', undefined]);
+  assert.equal((await moi(cookie, { a: 'message', m: 'x', cible: 'constructor' })).s, 400);
+  await moi(cookie, { a: 'redeem', c: pret });
+  assert.equal((await moi(cookie, { a: 'message', m: 'x', cible: 'prets' })).s, 409);
+  const { msgs } = await moi(cookie);
+  assert.deepEqual([msgs.length, msgs[0].m, msgs[0].sent], [1, 'Revenez !', 1]);
+});
+
 test('pause et suppression', async () => {
   const { id, email, cookie } = await ouvrir(), { c } = await acces({ a: 'rejoindre', id });
   await gestion({ a: 'pause', id, off: true });
