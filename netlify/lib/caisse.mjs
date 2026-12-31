@@ -1,7 +1,7 @@
 // Règles de la carte et des tampons, communes à la démo et aux vrais commerces
 import { Refus, cardOf } from './fiches.mjs';
 
-const TYPES = ['boulangerie', 'café', 'restaurant', 'coiffeur', 'fleuriste', 'autre'];
+const TYPES = ['boulangerie', 'café', 'restaurant', 'coiffeur', 'beauté', 'fleuriste', 'boutique', 'autre'];
 export const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 export const json = (data, status = 200, headers = {}) => Response.json(data, { status, headers: { 'cache-control': 'no-store', ...headers } });
 export const erreur = e => {
@@ -45,9 +45,9 @@ export function recompense(d, c) {
   note(card, 'Récompense utilisée. Merci et à bientôt !');
   return card;
 }
-export function message(d, v) {
+export function message(d, v, cartes = Object.values(d.cards)) {
   const m = text(v, 120);
   if (!m) throw new Refus(400, 'Écrivez un message.');
-  Object.values(d.cards).forEach(c => note(c, m));
+  cartes.forEach(c => note(c, m));
   return m;
 }

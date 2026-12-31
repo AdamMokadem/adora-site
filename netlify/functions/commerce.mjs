@@ -8,7 +8,11 @@ import * as google from '../lib/google.mjs';
 const pub = async (d, id) => ({ shop: d.shop, type: d.type, bg: d.bg, goal: d.goal, gift: d.gift, logo: d.logo && `/api/google/image?id=${id}&t=logo&v=${d.v}`, wallet: apple.ready(), google: await google.ready() });
 // Les jetons de notification des iPhone (dev) ne sortent jamais du serveur
 const face = ({ name, st, ev, vu }) => ({ name, st, ev, vu });
-const mois = () => new Date().toLocaleDateString('sv', { timeZone: 'Europe/Paris' }).slice(0, 7);
+const mois = (t = Date.now()) => new Date(t).toLocaleDateString('sv', { timeZone: 'Europe/Paris' }).slice(0, 7);
+// À qui écrire. Un client jamais revenu compte à partir du jour où il a pris la carte.
+const ABSENT = 30 * 864e5;
+const CIBLES = { tous: () => true, absents: c => Date.now() - (c.vu ?? c.cree ?? 0) > ABSENT, prets: (c, d) => c.st >= d.goal };
+const viser = (d, cible) => Object.fromEntries(Object.entries(d.cards).filter(([, c]) => CIBLES[cible](c, d)));
 const compter = (d, quoi, n = 1) => { const m = (d.mois ??= {})[mois()] ??= { t: 0, r: 0 }; m[quoi] = Math.max(0, m[quoi] + n); };
 function image(v) {
   if (!v) return undefined;
@@ -31,7 +35,16 @@ const caisse = {
   redeem(d, b) { const card = recompense(d, b.c); compter(d, 'r'); return { card, pushed: { [b.c]: card } }; },
 };
 const patron = {
-  message(d, b) { return { m: message(d, b.m), sent: Object.keys(d.cards).length, pushed: d.cards }; },
+  message(d, b) {
+    const cible = b.cible ?? 'tous';
+    if (!Object.hasOwn(CIBLES, cible)) throw new Refus(400, 'Demande incomprise.');
+    const pushed = viser(d, cible), sent = Object.keys(pushed).length;
+    if (!sent) throw new Refus(409, 'Aucun client ne correspond pour l’instant.');
+    const m = message(d, b.m, Object.values(pushed));
+    d.msgs = [{ m, cible, sent, t: Date.now() }, ...(d.msgs ?? [])].slice(0, 5);
+    // `m` part sur la classe Google, donc à tous : un message ciblé passe par chaque carte
+    return { m: cible === 'tous' ? m : undefined, sent, pushed };
+  },
   reglages(d, b) {
     const { lieu, ...carte } = reglages({ ...b, lieu: b.lieu ?? undefined }), contact = text(b.contact, 120);
     if (!contact) throw new Refus(400, 'Indiquez l’adresse et le téléphone du commerce.');
@@ -63,7 +76,9 @@ export default async req => {
     const { id, cle, d, role } = await qui(req);
     if (req.method === 'GET') return json({
       id, role, off: d.off, shop: await pub(d, id), cards: Object.fromEntries(Object.entries(d.cards).map(([c, card]) => [c, face(card)])),
-      ...(role === 'patron' && { contact: d.contact, lieu: !!d.lieu, mois: d.mois?.[mois()] ?? { t: 0, r: 0 }, equipe: Object.entries(d.ses).filter(([, s]) => s.r === 'caisse').map(([s, { nom }]) => ({ s, nom })) }),
+      ...(role === 'patron' && { contact: d.contact, lieu: !!d.lieu, mois: d.mois?.[mois()] ?? { t: 0, r: 0 }, nouveaux: Object.values(d.cards).filter(c => c.cree && mois(c.cree) === mois()).length, msgs: d.msgs ?? [],
+        cibles: Object.fromEntries(Object.keys(CIBLES).map(k => [k, Object.keys(viser(d, k)).length])),
+         equipe: Object.entries(d.ses).filter(([, s]) => s.r === 'caisse').map(([s, { nom }]) => ({ s, nom })) }),
     });
     const b = await corps(req, actions);
     if (b.a === 'sortir') { await update(id, x => { delete x.ses?.[cle]; }); return json({}, 200, biscuit('', 0)); }
