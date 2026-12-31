@@ -40,7 +40,7 @@ async function pkpass(d, id, c, origin) {
       headerFields: [{ key: 'tampons', label: 'TAMPONS', value: `${st}/${d.goal}` }],
       secondaryFields: [{ key: 'cadeau', label: st >= d.goal ? 'À RETIRER EN CAISSE' : `AU BOUT DE ${d.goal} TAMPONS`, value: d.gift }],
       // changeMessage fait apparaître la notification quand la valeur change
-      backFields: [{ key: 'nouvelle', label: 'Dernière nouvelle', value: card.ev?.m ?? 'Bienvenue !', changeMessage: '%@' }, { key: 'aide', label: 'Comment ça marche', value: 'Présentez cette carte en caisse à chaque passage.' + (vrai ? '' : ' Carte de démonstration Adora, effacée après 7 jours.') }, ...(vrai ? [{ key: 'contact', label: d.shop, value: d.contact }, { key: 'adora', label: 'Carte fournie par Adora', value: 'adoracompany.contact@proton.me\n06 17 92 31 87\n' + origin + '/mentions-legales.html' }] : [])],
+      backFields: [{ key: 'nouvelle', label: 'Dernière nouvelle', value: card.ev?.m ?? 'Bienvenue !', changeMessage: '%@' }, { key: 'aide', label: 'Comment ça marche', value: 'Présentez cette carte en caisse à chaque passage.' + (vrai ? '' : ' Carte de démonstration Adora, effacée après 7 jours.') }, ...(vrai ? [{ key: 'contact', label: d.shop, value: d.contact }, ...(d.avis ? [{ key: 'avis', label: 'Votre avis', value: d.avis, attributedValue: `<a href="${d.avis}">Laisser un avis sur Google</a>` }] : []), { key: 'adora', label: 'Carte fournie par Adora', value: 'adoracompany.contact@proton.me\n06 17 92 31 87\n' + origin + '/mentions-legales.html' }] : [])],
     },
   };
   const file = new PKPass({ 'pass.json': Buffer.from(JSON.stringify(pass)), ...images(d, st) }, { wwdr: await authority(x509), signerCert: cert, signerKey: key });

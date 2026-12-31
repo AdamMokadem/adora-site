@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8"><title>Adora, démo pour commerçants</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#04141a"><meta name="robots" content="noindex">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/demo/demo.css"></head><body>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/app.css"></head><body>
 <main><a class="retour" href="/" aria-label="Adora, retour au site"><svg class="logo" viewBox="0 0 3408 1115" aria-hidden="true"><use href="/logo.svg#mot"/></svg></a><div id="vue"></div><p class="err" role="alert"></p></main>
 <div class="onglets" hidden><button data-v="qr">QR code</button><button data-v="caisse">Caisse</button><button data-v="message">Message</button></div>
 <script src="/demo/qrcode.js"></script><script src="/demo/jsqr.js"></script><script src="/demo/icones.js"></script><script src="/demo/commun.js"></script>
@@ -10,19 +10,19 @@
 // Depuis l'accueil : /demo/?nom=<commerce> ouvre la création avec ce nom
 const nom = new URLSearchParams(location.search).get('nom');
 let [id, key] = (location.hash.slice(1) || (nom === null && memo.get('demo')) || '').split('.');
-let shop, cards = {}, view = 'qr', cur = null, busy = false, note = '', donnee = false;
-const vue = h => { $('#vue').innerHTML = `<div style="display:grid;gap:20px">${h}</div>`; };
+let shop, cards = {}, view = 'qr', cur = null, busy = false, note = '', donnee = false, fait = false;
+const vue = h => { $('#vue').innerHTML = `<div class="pile">${h}</div>`; };
 const err = m => { $('.err').textContent = m; };
 const ids = () => Object.keys(cards);
 const page = p => location.origin + '/demo/' + p;
 
 function setup() {
   $('.onglets').hidden = true;
-  vue(`<h1>Créez la carte de votre commerce</h1><form id="f" style="display:grid;gap:16px"><label>Nom du commerce<input name="shop" maxlength="28" required autocomplete="off" value="${esc(nom?.slice(0, 28))}"></label>
-  <div class="deux"><label>Activité<select name="type">${Object.keys(ICONS).map(t => `<option value="${t}">${t[0].toUpperCase() + t.slice(1)}</option>`).join('')}</select></label><label>Couleur<input type="color" name="bg" value="#123b46"></label></div>
-  <div class="deux"><label>Tampons<input name="goal" type="number" min="2" max="20" value="5" inputmode="numeric" required></label><label>Récompense<input name="gift" maxlength="40" value="Un café offert" required></label></div>
+  vue(`<h1>Créez la carte de votre commerce</h1><div id="apercu"></div><form id="f" style="display:grid;gap:16px"><label>Nom du commerce<input name="shop" maxlength="28" required autocomplete="off" value="${esc(nom?.slice(0, 28))}"></label>
+  ${activites('boulangerie')}${nuancier('#123b46')}
+  <div class="deux"><label>Récompense<input name="gift" maxlength="40" value="Un café offert" required></label><label>Tampons<input name="goal" type="number" min="2" max="20" value="5" inputmode="numeric" required></label></div>
   <label id="pres" class="case" hidden><input type="checkbox" name="pres"><span>Proposer la carte sur l’écran verrouillé près d’ici. Utilise la position de cet appareil.</span></label>
-  <div id="apercu"></div><button class="go bas">Créer la carte</button></form><p class="petit">Démonstration : tout est effacé après 7 jours. N’entrez pas d’informations personnelles.</p>`);
+  <button class="go bas">Créer la carte</button></form><p class="petit">Démonstration : tout est effacé après 7 jours. N’entrez pas d’informations personnelles.</p>`);
   const f = $('#f'), read = () => Object.fromEntries(new FormData(f));
   const draw = () => { const b = read(), g = Math.min(20, Math.max(2, Math.round(+b.goal) || 5)); $('#apercu').innerHTML = pass({ ...b, goal: g, shop: b.shop || 'Votre commerce', gift: b.gift || 'Votre récompense' }, 2, '', undefined, 104); };
   f.oninput = draw; draw();
@@ -51,7 +51,7 @@ function render() {
     vue(`<h1>Écrire à vos clients</h1><form id="m" style="display:grid;gap:16px"><label>Message<textarea name="m" rows="3" maxlength="120" required aria-describedby="reste">Ce week-end, toutes les pizzas à 5 €</textarea></label><p class="petit" id="reste"></p><button class="go" id="envoi"></button></form><p id="ok" role="status"></p><p class="petit">${shop.wallet || shop.google ? 'Les clients qui ont la carte dans leur Wallet reçoivent une notification (Google en limite le nombre à 3 par jour). Sinon, le message s’affiche si la carte est ouverte.' : 'Dans cette démo, le message s’affiche si la carte est ouverte à l’écran.'}</p>`);
     const reste = () => { $('#reste').textContent = `${$('#m textarea').value.length} caractères sur 120`; };
     compte(); reste(); $('#m').oninput = reste;
-    $('#m').onsubmit = async e => { e.preventDefault(); await act({ a: 'message', m: new FormData(e.target).get('m') }, () => { $('#ok').textContent = 'Message envoyé.'; }); };
+    $('#m').onsubmit = async e => { e.preventDefault(); await act({ a: 'message', m: new FormData(e.target).get('m') }, () => { $('#ok').className = 'reussi'; $('#ok').textContent = 'Message envoyé.'; }); };
   } else if (cur && cards[cur]) client(); else scanner();
 }
 // Met à jour les nombres sans redessiner l'écran : rien ne se referme et le texte en cours reste
@@ -60,9 +60,11 @@ function compte() {
   if ($('#nb')) { $('#nb').textContent = n ? `${n} carte${s} ajoutée${s}.` : 'En attente du premier client…'; $('#suite').hidden = !n; }
   if ($('#envoi')) $('#envoi').textContent = `Envoyer à ${n} client${s}`;
 }
-function client() {
-  const c = cards[cur], full = c.st >= shop.goal;
-  vue(`<h1>${esc(c.name)}</h1>${pass(shop, c.st)}<p role="status">${esc(note)}</p>${full ? '<button class="go" data-act="confirmer">Donner la récompense</button>' : '<button class="go" data-act="stamp">Ajouter un tampon</button>'}<button data-act="suivant">Client suivant</button>${c.st ? '<button class="lien" data-act="retirer">Retirer un tampon</button>' : ''}${donnee ? '<p class="suite">Envie de l’utiliser dans votre commerce&nbsp;? <a href="/#contact">Contactez-nous</a>.</p>' : ''}`);
+function client(neuf) {
+  const c = cards[cur], plein = c.st >= shop.goal;
+  // Comme dans l'espace commerçant : après un tampon, un toucher de trop n'ajoute rien
+  const [un, deux] = plein ? [['confirmer', 'Donner la récompense'], ['suivant', 'Plus tard, client suivant']] : fait ? [['suivant', 'Client suivant'], ['stamp', 'Ajouter un autre tampon']] : [['stamp', 'Ajouter un tampon'], ['suivant', 'Client suivant']];
+  vue(`<h1>${esc(c.name)}</h1>${pass(shop, c.st, '', neuf)}<p role="status"${note ? ' class="reussi"' : ''}>${esc(note)}</p><button class="go" data-act="${un[0]}">${un[1]}</button><button data-act="${deux[0]}">${deux[1]}</button>${c.st ? '<button class="lien" data-act="retirer">Retirer un tampon</button>' : ''}${donnee ? '<p class="suite">Envie de l’utiliser dans votre commerce&nbsp;? <a href="/#tarif">29 € par mois</a>, ou <a href="/#contact">contactez-nous</a>.</p>' : ''}`);
 }
 // « Pas encore » prend la place du bouton touché : un toucher de trop ne remet jamais la carte à zéro
 function confirmer() {
@@ -79,7 +81,7 @@ async function act(body, done) {
 // Garde la sélection au clavier sur l'action principale quand l'écran change
 const viser = () => $('#vue .go, #vue button')?.focus({ preventScroll: true });
 async function scanner() {
-  note = ''; donnee = false; cur = null;
+  note = ''; donnee = fait = false; cur = null;
   vue(`<h1>Scannez la carte du client</h1><video playsinline muted></video><p id="aide">Visez le code affiché sur le téléphone du client.</p><div id="liste"></div>`);
   list();
   const v = $('video'), ok = await filmer(v, t => {
@@ -89,7 +91,7 @@ async function scanner() {
   });
   if (!ok) { v.remove(); $('#aide').textContent = 'L’appareil photo n’est pas disponible. Autorisez-le dans le navigateur, ou choisissez le client ci-dessous.'; }
 }
-const list = () => { const l = $('#liste'); if (l) l.innerHTML = ids().map(c => `<div class="client"><span><b>${esc(cards[c].name)}</b>, ${stamps(cards[c].st)}</span><button data-client="${esc(c)}">Ouvrir</button></div>`).join('') || '<p>Aucune carte pour l’instant. Montrez d’abord le QR code.</p>'; };
+const list = () => { const l = $('#liste'); if (l) l.innerHTML = ids().map(c => `<button class="rang" data-client="${esc(c)}"><span><b>${esc(cards[c].name)}</b></span><span class="etat">${cards[c].st}/${shop.goal}</span></button>`).join('') || '<p>Aucune carte pour l’instant. Montrez d’abord le QR code.</p>'; };
 async function load() {
   try {
     const d = await api(null, { id }, key), before = JSON.stringify(cards), avant = JSON.stringify(cards[cur]), first = !shop;
@@ -113,14 +115,15 @@ function begin() {
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || b.disabled) return;
   if (b.dataset.v) { view = b.dataset.v; cur = null; render(); }
-  if (b.dataset.client) { cur = b.dataset.client; render(); viser(); }
+  if (b.dataset.client) { cur = b.dataset.client; note = ''; fait = false; render(); viser(); }
   const c = cur, a = b.dataset.act;
   if (a === 'suivant') { cur = null; render(); }
   if (a === 'confirmer') { confirmer(); $('[data-act=pasencore]').focus({ preventScroll: true }); }
-  if (a === 'pasencore') { note = ''; client(); viser(); }
-  if (a === 'stamp') act({ a, c }, () => { donnee = false; note = 'Tampon ajouté.'; client(); });
-  if (a === 'retirer') act({ a: 'stamp', c, n: -1 }, () => { note = 'Tampon retiré.'; client(); });
-  if (a === 'redeem') act({ a, c }, () => { donnee = true; note = 'Récompense donnée.'; client(); });
+  if (a === 'pasencore') { note = ''; fait = false; client(); viser(); }
+  const avant = cards[c]?.st;
+  if (a === 'stamp') act({ a, c }, () => { donnee = false; fait = true; note = 'Tampon ajouté.'; client(avant); });
+  if (a === 'retirer') act({ a: 'stamp', c, n: -1 }, () => { fait = false; note = 'Tampon retiré.'; client(); });
+  if (a === 'redeem') act({ a, c }, () => { donnee = fait = true; note = 'Récompense donnée.'; client(); });
 });
 if (id && key) begin(); else setup();
 </script></body></html>

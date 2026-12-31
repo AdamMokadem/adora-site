@@ -8,6 +8,7 @@ import { conf as gconf, secrets } from '../netlify/lib/google.mjs';
 import { boite } from '../netlify/lib/fiches.mjs';
 import { mark, png } from '../netlify/lib/dessin.mjs';
 import nettoyage from '../netlify/functions/demo-nettoyage.mjs';
+import relances from '../netlify/functions/relances.mjs';
 
 let srv, geo; const real = globalThis.fetch, calls = [];
 const MDP = 'croissant-beurre', carte = { a: 'reglages', shop: 'Chez Test', type: 'café', bg: '#112233', goal: 2, gift: 'Un café', contact: '1 rue X, 01 02 03 04 05' };
@@ -115,6 +116,67 @@ test('l’adresse se choisit dans une liste et donne le lieu de proximité', asy
   const { t } = await moi(cookie, { a: 'inviter', nom: 'Marie' }), e = await acces({ a: 'entrer', id, t });
   assert.equal((await moi(e.cookie, { a: 'situer', q: 'x rue' })).s, 403);
 });
+test('un message ciblé ne touche que les bons clients', async () => {
+  const { id, cookie } = await ouvrir(), cartes = [];
+  for (const nom of ['Prêt', 'Absent', 'Récent']) cartes.push((await acces({ a: 'rejoindre', id, nom })).c);
+  const [pret, absent, recent] = cartes, lire = c => call(`/api/commerce?id=${id}&c=${c}`).then(d => d.card.ev?.m);
+  for (let i = 0; i < 2; i++) await moi(cookie, { a: 'stamp', c: pret });
+  const d = await boite('commerces').get(id, { type: 'json' });
+  d.cards[absent].cree -= 40 * 864e5; await boite('commerces').setJSON(id, d);
+  assert.deepEqual((await moi(cookie)).cibles, { tous: 3, absents: 1, prets: 1 });
+  assert.equal((await moi(cookie, { a: 'message', m: 'Revenez !', cible: 'absents' })).sent, 1);
+  assert.deepEqual([await lire(absent), await lire(recent)], ['Revenez !', undefined]);
+  assert.equal((await moi(cookie, { a: 'message', m: 'x', cible: 'constructor' })).s, 400);
+  await moi(cookie, { a: 'redeem', c: pret });
+  assert.equal((await moi(cookie, { a: 'message', m: 'x', cible: 'prets' })).s, 409);
+  const { msgs } = await moi(cookie);
+  assert.deepEqual([msgs.length, msgs[0].m, msgs[0].sent], [1, 'Revenez !', 1]);
+});
+
+test('la relance part une seule fois par absence, aux clients joignables, et compte les retours', async () => {
+  const { id, cookie } = await ouvrir(), c = {}, fiche = () => boite('commerces').get(id, { type: 'json' });
+  for (const nom of ['absent', 'recent', 'sansWallet']) c[nom] = (await acces({ a: 'rejoindre', id, nom })).c;
+  const vieillir = async j => { const d = await fiche(); d.cards[c.absent].g = d.cards[c.recent].g = 1; for (const k of ['absent', 'sansWallet']) for (const q of ['cree', 'vu', 'rel']) if (d.cards[c[k]][q]) d.cards[c[k]][q] -= j * 864e5; await boite('commerces').setJSON(id, d); };
+  await vieillir(40); await relances();
+  assert.equal((await fiche()).cards[c.absent].ev, undefined, 'rien sans activation');
+  for (const x of [{ j: 7, m: 'x' }, { j: 30, m: ' ' }, { m: 'x' }]) assert.equal((await moi(cookie, { a: 'fideliser', relance: x })).s, 400);
+  assert.equal((await moi(cookie, { a: 'fideliser', relance: { j: 30, m: 'Revenez nous voir' } })).s, 200);
+  assert.equal((await moi(cookie)).demain, 1);
+  await relances(); await relances();
+  let d = await fiche();
+  assert.deepEqual([d.cards[c.absent].ev, d.cards[c.recent].ev, d.cards[c.sansWallet].ev], [{ i: 1, m: 'Revenez nous voir' }, undefined, undefined]);
+  await vieillir(50); await relances();
+  assert.equal((await fiche()).cards[c.absent].ev.i, 1, 'pas de seconde relance tant qu’il n’est pas revenu');
+  for (const k of [c.absent, c.absent, c.recent]) await moi(cookie, { a: 'stamp', c: k });
+  const { mois, demain } = await moi(cookie);
+  assert.deepEqual([mois.l, mois.v, mois.t, demain], [1, 1, 3, 0]);
+  await vieillir(31); await relances();
+  assert.equal((await fiche()).cards[c.absent].ev.m, 'Revenez nous voir', 'nouvelle absence, nouvelle relance');
+  await vieillir(100); await moi(cookie, { a: 'stamp', c: c.absent }); await vieillir(100); await moi(cookie, { a: 'fideliser', relance: { j: 0 } }); await relances();
+  assert.notEqual((await fiche()).cards[c.absent].ev.m, 'Revenez nous voir', 'désactivée');
+});
+test('tampons de bienvenue et lien d’avis Google', async () => {
+  const { id, cookie } = await ouvrir();
+  assert.equal((await moi(cookie, { a: 'fideliser', accueil: 2 })).s, 400); // la carte n'a que 2 tampons
+  await moi(cookie, { ...carte, goal: 6 });
+  for (const x of [-1, 1.5, '2', 4]) assert.equal((await moi(cookie, { a: 'fideliser', accueil: x })).s, 400);
+  assert.equal((await moi(cookie, { a: 'fideliser', accueil: 2 })).s, 200);
+  const { c } = await acces({ a: 'rejoindre', id });
+  assert.equal((await moi(cookie)).cards[c].st, 2);
+  await moi(cookie, carte); assert.equal((await moi(cookie)).shop.accueil, 1);
+  for (const x of ['http://g.page/r/x', 'https://exemple.fr/', 'https://g.page.exemple.fr/r', 'javascript:alert(1)', 'g.page/r/x']) assert.equal((await moi(cookie, { a: 'fideliser', avis: x })).s, 400);
+  const avis = 'https://g.page/r/Abc_1/review', classe = async () => { calls.length = 0; await real(`${srv.url}/api/google/carte?id=${id}&c=${c}`, { redirect: 'manual' }); return calls[0].body; };
+  assert.equal((await moi(cookie, { a: 'fideliser', avis })).s, 200);
+  assert.equal((await call('/api/commerce?id=' + id)).shop.avis, avis);
+  await secrets().set('google', generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } }).privateKey);
+  assert.equal((await classe()).linksModuleData.uris[0].uri, avis);
+  await moi(cookie, { a: 'fideliser', avis: '' });
+  assert.equal((await classe()).linksModuleData, null);
+  const { t } = await moi(cookie, { a: 'inviter', nom: 'Marie' }), e = await acces({ a: 'entrer', id, t });
+  assert.equal((await moi(e.cookie, { a: 'fideliser', accueil: 0 })).s, 403);
+  calls.length = 0;
+});
+
 test('pause et suppression', async () => {
   const { id, email, cookie } = await ouvrir(), { c } = await acces({ a: 'rejoindre', id });
   await gestion({ a: 'pause', id, off: true });
