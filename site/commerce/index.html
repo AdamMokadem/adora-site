@@ -9,6 +9,9 @@
 <script type="module">
 // /commerce/ : espace du commerçant. /commerce/#<commerce>.<invitation> : première connexion, nouveau mot de passe ou accès d'un employé
 API = '/api/commerce';
+// /commerce/?carte=<commerce> : Adam fait la carte avec sa clé de gestion, déjà gardée dans ce navigateur
+const gere = new URLSearchParams(location.search).get('carte');
+if (gere) ENTETES = { 'x-cle': memo.get('gestion') ?? '', 'x-commerce': gere };
 const entree = b => api(b, null, null, '/api/acces');
 let moi, view = 'caisse', cur = null, busy = false, note = '', etape = null;
 const vue = h => { $('#vue').innerHTML = `<div class="pile">${h}</div>`; };
@@ -60,8 +63,9 @@ async function invite(id, t) {
 async function charger() { moi = await api(null, {}); }
 async function ouvrir() {
   try { await charger(); } catch (e) { if (e.status === 401) return connexion(); vue('<h1>Adora ne répond pas</h1><button class="go" id="re">Réessayer</button>'); $('#re').onclick = () => { err(''); ouvrir(); }; return err(e.message); }
-  if (!moi.shop.goal && !patron()) return vue('<h1>Bientôt prêt</h1><p>Le gérant n’a pas encore créé la carte. Rouvrez cette page plus tard.</p>');
-  if (!moi.shop.goal) view = 'reglages'; else if (!memo.get('guide-' + moi.id)) etape = 0;
+  if (gere) { view = 'reglages'; $('.onglets').hidden = true; return render(); }
+  if (!moi.shop.goal) return vue('<h1>Bientôt prêt</h1><p>Adora prépare la carte de ce commerce. Rouvrez cette page plus tard.</p>');
+  if (!memo.get('guide-' + moi.id)) etape = 0;
   $('.onglets').hidden = !moi.shop.goal;
   document.querySelectorAll('.onglets [data-v=message],.onglets [data-v=reglages]').forEach(b => { b.hidden = !patron(); });
   $('.onglets').style.gridTemplateColumns = `repeat(${patron() ? 4 : 2},1fr)`;
@@ -72,7 +76,7 @@ function render() {
   stop(); err(''); montrerGuide();
   document.querySelectorAll('.onglets button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === view));
   if (view === 'caisse') cur && moi.cards[cur] ? client() : scanner(); else ({ qr: partager, message: ecrire, reglages: regler })[view]();
-  if (moi.off) $('#vue').insertAdjacentHTML('afterbegin', '<p class="suite">Ce compte est en pause : les tampons ne peuvent pas être ajoutés. <a href="/#contact">Contactez Adora</a>.</p>');
+  if (moi.off && !gere) $('#vue').insertAdjacentHTML('afterbegin', '<p class="suite">Ce compte est en pause : les tampons ne peuvent pas être ajoutés. <a href="/#contact">Contactez Adora</a>.</p>');
 }
 
 // --- Installation sur l'écran d'accueil
@@ -97,7 +101,7 @@ const guide = () => [
   { v: 'caisse', t: 'Un client sans son code', p: 'La liste sous l’appareil photo contient tous vos clients. Cherchez son prénom et ouvrez sa carte.' },
   ...(patron() ? [
     { v: 'message', t: 'Écrire à vos clients', p: 'Votre message arrive sur le téléphone de tous ceux qui ont la carte. Gardez-le pour les vraies nouvelles : trop de messages font supprimer la carte.' },
-    { v: 'reglages', t: 'Changer la carte', p: 'Couleur, logo, récompense : tout se modifie ici, et les cartes déjà installées se mettent à jour. Les clients gardent leurs tampons.' },
+    { v: 'reglages', t: 'Changer la récompense', p: 'La récompense et le nombre de tampons se modifient ici, et les cartes déjà installées se mettent à jour. Les clients gardent leurs tampons. Pour le logo, la couleur ou l’adresse, contactez Adora.' },
     { v: 'reglages', t: 'Vos employés', p: 'Sous « Équipe », créez un accès pour chaque employé. Il ouvre seulement la caisse et le QR code, et vous pouvez le retirer à tout moment.' },
   ] : []),
   { v: 'caisse', t: 'Gardez Adora sous la main', p: 'Installez Adora comme une application, avec son icône : touchez « Installer Adora sur ce téléphone », en bas de la caisse.' },
@@ -233,18 +237,18 @@ function adresses(champ, liste, choisir) {
   return () => enAttente;
 }
 function regler() {
+  if (!gere) return reglerGerant();
   const s = moi.shop, neuf = !s.goal, d = { type: 'boulangerie', bg: '#123b46', goal: 10, gift: '', ...Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined)) };
   let logo, lieu, source; // logo et lieu : undefined = inchangé, '' ou null = retiré
   // Le contact est gardé en un seul texte : l'adresse, puis le téléphone
   const [, adresse, tel] = (moi.contact ?? '').match(/^(.*?)[\s,]*((?:\+|0)[\d .]{8,})?$/s);
-  vue(`<h1>${neuf ? 'Créez votre carte' : 'Réglages'}</h1>${neuf ? '' : `<p>Ce mois-ci : ${pl(moi.mois.t, 'tampon')} et ${pl(moi.mois.r, 'récompense')}.</p>`}<form id="f" class="pile"><label>Nom du commerce<input name="shop" maxlength="28" required value="${esc(d.shop)}"></label>
+  vue(`<h1>${neuf ? 'Créer la carte' : 'Modifier la carte'} de ${esc(d.shop)}</h1><form id="f" class="pile"><label>Nom du commerce<input name="shop" maxlength="28" required value="${esc(d.shop)}"></label>
   <div class="deux"><label>Activité<select name="type">${Object.keys(ICONS).map(t => `<option value="${t}"${t === d.type ? ' selected' : ''}>${t[0].toUpperCase() + t.slice(1)}</option>`).join('')}</select></label><label>Couleur<input type="color" name="bg" value="${esc(d.bg)}"></label></div>
   <label>Logo (facultatif)<input id="logo" type="file" accept="image/*"></label><div id="cadre" class="pile" hidden><img alt="Logo dans le rond de la carte"><label>Taille<input type="range" id="taille" min="40" max="300" value="100"></label><label>Gauche ou droite<input type="range" id="dx" min="-100" max="100" value="0"></label><label>Haut ou bas<input type="range" id="dy" min="-100" max="100" value="0"></label></div><button type="button" class="lien" id="sanslogo">Retirer le logo</button>
   <div class="deux"><label>Tampons<input name="goal" type="number" min="2" max="20" value="${d.goal}" inputmode="numeric" required></label><label>Récompense<input name="gift" maxlength="40" value="${esc(d.gift)}" placeholder="Un café offert" required></label></div>
   <div class="adresse"><label>Adresse du commerce<input name="adresse" maxlength="95" autocomplete="off" required role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="lieux" aria-describedby="position" placeholder="12 rue des Halles" value="${esc(adresse)}"></label><ul id="lieux" role="listbox" aria-label="Adresses proposées" hidden></ul></div><p class="petit" id="position" role="status">${moi.lieu ? 'La carte se propose sur l’écran verrouillé des iPhone près de cette adresse.' : 'Écrivez l’adresse, puis choisissez-la dans la liste. La carte se proposera sur l’écran verrouillé des iPhone à proximité.'}</p><label>Téléphone du commerce<input name="tel" type="tel" maxlength="20" autocomplete="tel" required aria-describedby="dos" value="${esc(tel)}"></label><p class="petit" id="dos">L’adresse et le téléphone s’affichent au dos de la carte.</p>
   <div id="apercu"></div><button class="go bas">${neuf ? 'Créer la carte' : 'Enregistrer'}</button></form><p id="ok" role="status"></p>
-  ${neuf ? '' : `<h2>Équipe</h2><p>Un employé ouvre la caisse et le QR code, rien d’autre.</p>${moi.equipe.map(e => `<div class="client"><b>${esc(e.nom)}</b><button data-retirer="${esc(e.s)}" aria-label="Retirer l’accès de ${esc(e.nom)}">Retirer</button></div>`).join('')}<form id="e" class="pile"><label>Prénom de l’employé<input name="nom" maxlength="30" autocomplete="off" required></label><button class="go">Créer son accès</button></form><div id="acces"></div>
-  <h2>Aide et compte</h2><button id="revoir">Revoir le guide</button>`}<button id="sortir">Se déconnecter</button>`);
+  <a href="/gestion/">Retour à la gestion</a>`);
   const f = $('#f'), lire = () => Object.fromEntries(new FormData(f));
   const dessiner = () => { const b = lire(), l = logo ?? s.logo; $('#sanslogo').hidden = !l; $('#apercu').innerHTML = pass({ ...b, logo: l, goal: Math.min(20, Math.max(2, Math.round(+b.goal) || 10)), shop: b.shop || 'Votre commerce', gift: b.gift || 'Votre récompense' }, 3, '', undefined, 104); };
   const recadrer = () => { if (source) logo = $('#cadre img').src = cadrer(source, f.bg.value, +$('#taille').value, +$('#dx').value, +$('#dy').value); };
@@ -258,11 +262,21 @@ function regler() {
     if (lieu !== undefined) b.lieu = lieu;
     if (logo !== undefined) b.logo = logo;
     await api({ a: 'reglages', ...b, goal: +b.goal });
-    if (neuf) return ouvrir();
-    await charger(); render(); $('#ok').textContent = 'Carte enregistrée. Les téléphones des clients se mettent à jour.'; $('#ok').scrollIntoView({ block: 'center' });
+    await charger(); render(); $('#ok').textContent = neuf ? 'Carte créée. Vous pouvez envoyer au commerce son lien d’accès depuis la gestion.' : 'Carte enregistrée. Les téléphones des clients se mettent à jour.'; $('#ok').scrollIntoView({ block: 'center' });
+  });
+}
+function reglerGerant() {
+  const s = moi.shop;
+  vue(`<h1>Réglages</h1><p>Ce mois-ci : ${pl(moi.mois.t, 'tampon')} et ${pl(moi.mois.r, 'récompense')}.</p><form id="f" class="pile"><div class="deux"><label>Tampons<input name="goal" type="number" min="2" max="20" value="${s.goal}" inputmode="numeric" required></label><label>Récompense<input name="gift" maxlength="40" value="${esc(s.gift)}" required></label></div><div id="apercu"></div><button class="go bas">Enregistrer</button></form><p id="ok" role="status"></p><p class="petit">Pour changer le logo, la couleur, le nom ou l’adresse, <a href="/#contact">contactez Adora</a>.</p>
+  <h2>Équipe</h2><p>Un employé ouvre la caisse et le QR code, rien d’autre.</p>${moi.equipe.map(e => `<div class="client"><b>${esc(e.nom)}</b><button data-retirer="${esc(e.s)}" aria-label="Retirer l’accès de ${esc(e.nom)}">Retirer</button></div>`).join('')}<form id="e" class="pile"><label>Prénom de l’employé<input name="nom" maxlength="30" autocomplete="off" required></label><button class="go">Créer son accès</button></form><div id="acces"></div>
+  <h2>Aide et compte</h2><button id="revoir">Revoir le guide</button><button id="sortir">Se déconnecter</button>`);
+  const f = $('#f'), dessiner = () => { const b = Object.fromEntries(new FormData(f)); $('#apercu').innerHTML = pass({ ...s, goal: Math.min(20, Math.max(2, Math.round(+b.goal) || 10)), gift: b.gift || 'Votre récompense' }, 3, '', undefined, 104); };
+  f.oninput = dessiner; dessiner();
+  envoyer(f, async b => {
+    await api({ a: 'reglages', goal: +b.goal, gift: b.gift });
+    await charger(); render(); $('#ok').textContent = 'Enregistré. Les téléphones des clients se mettent à jour.'; $('#ok').scrollIntoView({ block: 'center' });
   });
   $('#sortir').onclick = async () => { try { await api({ a: 'sortir' }); connexion(); } catch (e) { perdu(e); } };
-  if (neuf) return;
   $('#revoir').onclick = () => { etape = 0; aller(guide()[0].v); };
   envoyer($('#e'), async b => {
     const { t } = await api({ a: 'inviter', ...b }), l = `${location.origin}/commerce/#${moi.id}.${t}`;

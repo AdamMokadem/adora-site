@@ -1,5 +1,5 @@
-// Espace d'un vrai commerce : caisse, clients, messages, réglages et équipe. Et la carte vue par le client.
-import { biscuit, droit, inviter, qui } from '../lib/acces.mjs';
+// Espace d'un vrai commerce : caisse, clients, messages, récompense et équipe. La carte elle-même est faite par Adora. Et la carte vue par le client.
+import { biscuit, droit, estGestion, inviter, qui } from '../lib/acces.mjs';
 import * as apple from '../lib/apple.mjs';
 import { corps, erreur, json, message, recompense, reglages, tampon, text } from '../lib/caisse.mjs';
 import { Refus, cardOf, checkId, estCommerce, read, update } from '../lib/fiches.mjs';
@@ -32,7 +32,14 @@ const caisse = {
 };
 const patron = {
   message(d, b) { return { m: message(d, b.m), sent: Object.keys(d.cards).length, pushed: d.cards }; },
-  reglages(d, b) {
+  reglages(d, b, adora) {
+    // Le gérant ne change que la récompense et le nombre de tampons
+    if (!adora) {
+      const { goal, gift } = reglages({ shop: d.shop, type: d.type, bg: d.bg, goal: b.goal, gift: b.gift });
+      Object.assign(d, { goal, gift, v: (d.v ?? 0) + 1 });
+      for (const card of Object.values(d.cards)) card.up = Date.now();
+      return { m: null, pushed: d.cards };
+    }
     const { lieu, ...carte } = reglages({ ...b, lieu: b.lieu ?? undefined }), contact = text(b.contact, 120);
     if (!contact) throw new Refus(400, 'Indiquez l’adresse et le téléphone du commerce.');
     Object.assign(d, carte, { contact, v: (d.v ?? 0) + 1 });
@@ -60,22 +67,27 @@ export default async req => {
       if (!d?.goal) throw new Refus(404, 'Cette carte n’est pas encore prête.');
       return json({ shop: await pub(d, id), ...(q.has('c') && { card: face(cardOf(d, q.get('c'))) }) });
     }
-    const { id, cle, d, role } = await qui(req);
+    // Gestion d'Adora : fait la carte d'un commerce, sans voir ses clients
+    const gere = req.headers.get('x-commerce'), adora = gere !== null;
+    if (adora && !estGestion(req)) throw new Refus(403, 'Ce lien de gestion n’est pas le bon.');
+    const { id, cle, d, role } = adora ? { id: checkId(gere), d: await read(checkId(gere)), role: 'adora' } : await qui(req);
+    if (adora && !estCommerce(id)) throw new Refus(404, 'Commerce inconnu.');
     if (req.method === 'GET') return json({
-      id, role, off: d.off, shop: await pub(d, id), cards: Object.fromEntries(Object.entries(d.cards).map(([c, card]) => [c, face(card)])),
-      ...(role === 'patron' && { contact: d.contact, lieu: !!d.lieu, mois: d.mois?.[mois()] ?? { t: 0, r: 0 }, equipe: Object.entries(d.ses).filter(([, s]) => s.r === 'caisse').map(([s, { nom }]) => ({ s, nom })) }),
+      id, role, off: d.off, shop: await pub(d, id), cards: adora ? {} : Object.fromEntries(Object.entries(d.cards).map(([c, card]) => [c, face(card)])),
+      ...(role !== 'caisse' && { contact: d.contact, lieu: !!d.lieu, mois: d.mois?.[mois()] ?? { t: 0, r: 0 }, equipe: adora ? [] : Object.entries(d.ses ?? {}).filter(([, s]) => s.r === 'caisse').map(([s, { nom }]) => ({ s, nom })) }),
     });
     const b = await corps(req, actions);
+    if (adora && !['reglages', 'situer'].includes(b.a)) throw new Refus(403, 'Réservé au commerce.');
     if (b.a === 'sortir') { await update(id, x => { delete x.ses?.[cle]; }); return json({}, 200, biscuit('', 0)); }
     if (b.a === 'situer') {
-      if (role !== 'patron' || d.off) throw new Refus(403, 'Réservé au gérant.');
+      if (!adora) throw new Refus(403, 'Réservé à Adora.');
       return json(await situer(b.q).catch(e => { console.error(e); throw new Refus(502, 'La recherche d’adresse ne répond pas. Réessayez dans un instant.'); }));
     }
     const { pushed, partis, m, card, ...out } = await update(id, x => {
-      if (droit(x, cle) !== 'patron' && !Object.hasOwn(caisse, b.a)) throw new Refus(403, 'Réservé au gérant.');
-      if (x.off) throw new Refus(403, 'Ce compte est en pause. Contactez Adora.');
-      if (!x.goal && b.a !== 'reglages') throw new Refus(409, 'Créez d’abord votre carte.');
-      return actions[b.a](x, b);
+      if (!adora && droit(x, cle) !== 'patron' && !Object.hasOwn(caisse, b.a)) throw new Refus(403, 'Réservé au gérant.');
+      if (x.off && !adora) throw new Refus(403, 'Ce compte est en pause. Contactez Adora.');
+      if (!x.goal && !(adora && b.a === 'reglages')) throw new Refus(409, 'Votre carte n’est pas encore prête.');
+      return actions[b.a](x, b, adora);
     });
     if (pushed) await Promise.all([apple.push(id, pushed), google.push(id, pushed, url.origin, m)]);
     if (partis) await Promise.all([apple.oublier(id, partis), google.fermer(id, partis)]);

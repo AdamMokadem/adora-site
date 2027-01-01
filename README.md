@@ -3,7 +3,7 @@
 Site vitrine d'Adora, la carte de fidélité dans Apple Wallet et Google Wallet.
 
 - `site/` : les pages publiées (`index.html`, `aide.html`, `mentions-legales.html`), le style et les polices.
-- `site/commerce/` : l'espace d'un vrai commerçant (caisse, QR code, messages, réglages, équipe, guide). `site/gestion/` : la page d'Adora pour créer, mettre en pause ou supprimer un commerce.
+- `site/commerce/` : l'espace d'un vrai commerçant (caisse, QR code, messages, récompense, équipe, guide). `site/gestion/` : la page d’Adora pour créer un commerce et sa carte (`/commerce/?carte=…`), le mettre en pause ou le supprimer.
 - `site/carte/` : la carte du client, pour les vrais commerces et la démo.
 - `site/demo/` : la démo à deux téléphones (`/demo/`). `qrcode.js` (MIT) dessine les QR codes et `jsqr.js` (Apache 2.0) les lit.
 - `netlify/functions/` : `demo.mjs` garde les cartes de la démo, `demo-nettoyage.mjs` les efface après 7 jours et copie chaque jour les vrais commerces (copies gardées 14 jours).

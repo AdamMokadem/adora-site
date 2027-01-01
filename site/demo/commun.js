@@ -1,5 +1,5 @@
 // Partagé par la démo, la carte du client (/carte/), l'espace commerçant (/commerce/) et la gestion (/gestion/)
-let API = '/api/demo';
+let API = '/api/demo', ENTETES = {};
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const qr = t => { const q = qrcode(0, 'M'); q.addData(t); q.make(); return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); };
@@ -13,7 +13,7 @@ function pass(shop, st, below = '', neuf, H = 144) {
 async function api(body, get, key, url = API) {
   let r, d;
   try {
-    r = await fetch(url + (get ? '?' + new URLSearchParams(get) : ''), get ? { headers: key ? { 'x-cle': key } : {} } : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    r = await fetch(url + (get ? '?' + new URLSearchParams(get) : ''), get ? { headers: { ...ENTETES, ...(key && { 'x-cle': key }) } } : { method: 'POST', headers: { ...ENTETES, 'content-type': 'application/json' }, body: JSON.stringify(body) });
     d = await r.json();
   } catch { throw Object.assign(new Error('Pas de connexion. Vérifiez le réseau puis réessayez.'), { status: 0 }); }
   if (!r.ok) throw Object.assign(new Error(d.error || 'Le service ne répond pas. Réessayez.'), { status: r.status });

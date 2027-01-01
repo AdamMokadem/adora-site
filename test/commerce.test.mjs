@@ -28,11 +28,12 @@ const call = async (path, b, headers = {}) => { const r = await real(srv.url + p
 const gestion = (b, k = 'cle') => call('/api/gestion', b, { 'x-cle': k });
 const acces = b => call('/api/acces', b);
 const moi = (cookie, b) => call('/api/commerce', b, { cookie });
+const adora = (id, b, k = 'cle') => call('/api/commerce', b, { 'x-cle': k, 'x-commerce': id });
 let n = 0;
 async function ouvrir(pret = true) {
   const { id, t } = await gestion({ a: 'creer', shop: 'Chez Test' }), email = `g${++n}@test.fr`;
   const { cookie } = await acces({ a: 'activer', id, t, email, mdp: MDP });
-  if (pret) assert.equal((await moi(cookie, carte)).s, 200);
+  if (pret) assert.equal((await adora(id, carte)).s, 200);
   return { id, t, email, cookie };
 }
 
@@ -40,7 +41,16 @@ test('parcours complet : création, carte, client, tampons, récompense', async 
   const { id, t, email, cookie } = await ouvrir(false);
   assert.equal((await acces({ a: 'rejoindre', id })).s, 403);
   assert.equal((await moi(cookie, { a: 'message', m: 'x' })).s, 409);
-  assert.equal((await moi(cookie, { ...carte, contact: '' })).s, 400);
+  // Seule la gestion d'Adora fait la carte
+  assert.equal((await moi(cookie, carte)).s, 409);
+  assert.equal((await adora(id, carte, 'non')).s, 403);
+  assert.equal((await adora(id, { ...carte, contact: '' })).s, 400);
+  assert.equal((await adora(id, carte)).s, 200);
+  assert.equal((await adora(id, { a: 'message', m: 'x' })).s, 403);
+  assert.equal((await moi(cookie, { a: 'situer', q: 'rue' })).s, 403);
+  assert.equal((await moi(cookie, { ...carte, shop: 'Pirate', goal: 3, gift: 'Deux cafés' })).s, 200);
+  const apres = await moi(cookie);
+  assert.deepEqual([apres.shop.shop, apres.shop.goal, apres.shop.gift], ['Chez Test', 3, 'Deux cafés']);
   assert.equal((await moi(cookie, carte)).s, 200);
   const { c } = await acces({ a: 'rejoindre', id, nom: ' Inès ' });
   assert.equal((await moi(cookie, { a: 'redeem', c })).s, 409);
@@ -102,16 +112,16 @@ test('nouveau mot de passe : l’ancien et les anciens téléphones ne marchent 
   assert.equal((await acces({ a: 'connexion', email: 'neuf@test.fr', mdp: 'pain-au-chocolat' })).s, 429);
 });
 test('l’adresse se choisit dans une liste et donne le lieu de proximité', async () => {
-  const { id, cookie } = await ouvrir(), situer = q => moi(cookie, { a: 'situer', q }), un = (label, type) => ({ geometry: { coordinates: [2.368036, 48.85302] }, properties: { label, type } });
+  const { id, cookie } = await ouvrir(), situer = q => adora(id, { a: 'situer', q }), un = (label, type) => ({ geometry: { coordinates: [2.368036, 48.85302] }, properties: { label, type } });
   assert.equal((await situer('1 place de la Bastille')).s, 502);
   assert.deepEqual((await situer('1 ')).lieux, []);
   geo = { features: [un('1 Place de la Bastille 75004 Paris', 'housenumber'), un('Paris', 'municipality')] };
   const { lieux } = await situer('1 place de la b'), [{ lat, lng }] = lieux;
   assert.deepEqual(lieux, [{ label: '1 Place de la Bastille 75004 Paris', lat: 48.85302, lng: 2.368036 }]);
-  await moi(cookie, { ...carte, lieu: { lat, lng } });
+  await adora(id, { ...carte, lieu: { lat, lng } });
   assert.deepEqual((await boite('commerces').get(id, { type: 'json' })).lieu, { lat, lng });
-  await moi(cookie, carte); assert.equal((await moi(cookie)).lieu, true);
-  await moi(cookie, { ...carte, lieu: null }); assert.equal((await moi(cookie)).lieu, false);
+  await adora(id, carte); assert.equal((await moi(cookie)).lieu, true);
+  await adora(id, { ...carte, lieu: null }); assert.equal((await moi(cookie)).lieu, false);
   const { t } = await moi(cookie, { a: 'inviter', nom: 'Marie' }), e = await acces({ a: 'entrer', id, t });
   assert.equal((await moi(e.cookie, { a: 'situer', q: 'x rue' })).s, 403);
 });
@@ -132,18 +142,18 @@ test('le logo et les réglages arrivent sur les cartes', async () => {
   const { id, cookie } = await ouvrir(), { c } = await acces({ a: 'rejoindre', id });
   const rouge = png('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><rect width="9" height="9" fill="red"/></svg>', 160), logo = 'data:image/png;base64,' + rouge.toString('base64');
   assert.notDeepEqual(png(mark({ logo }), 36), png(mark({ logo: 'data:image/png;base64,iVBORw0KGgo' }), 36));
-  for (const x of ['data:image/svg+xml;base64,AAAA', logo + '"/><script>', 'x'.repeat(1e5)]) assert.equal((await moi(cookie, { ...carte, logo: x })).s, 400);
+  for (const x of ['data:image/svg+xml;base64,AAAA', logo + '"/><script>', 'x'.repeat(1e5)]) assert.equal((await adora(id, { ...carte, logo: x })).s, 400);
   await secrets().set('google', generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } }).privateKey);
   assert.equal((await real(`${srv.url}/api/google/carte?id=${id}&c=${c}`, { redirect: 'manual' })).status, 302);
   assert.equal(calls[0].body.id, '338.commerce-' + id);
   assert.equal(calls[1].body.validTimeInterval, undefined);
   calls.length = 0;
-  await moi(cookie, { ...carte, goal: 8, logo });
+  await adora(id, { ...carte, goal: 8, logo });
   assert.deepEqual(calls.map(x => x.path), ['loyaltyClass/338.commerce-' + id, `loyaltyObject/338.carte-${id}.${c}`]);
   assert.equal(calls[1].body.loyaltyPoints.balance.string, '0/8');
   const { shop } = await call('/api/commerce?id=' + id);
   assert.equal((await real(srv.url + shop.logo)).headers.get('content-type'), 'image/png');
-  await moi(cookie, { ...carte, goal: 8 });
+  await adora(id, { ...carte, goal: 8 });
   assert.ok((await call('/api/commerce?id=' + id)).shop.logo);
   // Un message à tous ne fait qu'un appel, quel que soit le nombre de clients
   calls.length = 0; await moi(cookie, { a: 'message', m: 'Bonjour' });
