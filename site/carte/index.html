@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8"><title>Ma carte de fidélité</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#04141a"><meta name="robots" content="noindex">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/demo/demo.css"></head><body>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/app.css"></head><body>
 <div class="avis" role="status" hidden></div>
 <main><a class="retour" href="/" aria-label="Adora, retour au site"><svg class="logo" viewBox="0 0 3408 1115" aria-hidden="true"><use href="/logo.svg#mot"/></svg></a><div id="vue"><p>Chargement de la carte…</p></div><p class="err" role="alert"></p></main>
 <script src="/demo/qrcode.js"></script><script src="/demo/icones.js"></script><script src="/demo/commun.js"></script>
@@ -24,10 +24,10 @@ function notify(m) {
 }
 function show(before) {
   if (!c) {
-    $('#vue').innerHTML = `<div style="display:grid;gap:20px"><h1>Votre carte de fidélité</h1>${pass(shop, 0)}${vrai ? '<label>Votre prénom (facultatif)<input id="prenom" maxlength="30" autocomplete="given-name"></label>' : ''}${wallet() || android() ? badge('ajouter') : '<button class="go" id="ajouter">Ajouter la carte</button>'}<p class="petit">${vrai ? 'Aucune application à installer. Le commerce voit votre prénom, vos tampons et la date de votre dernier passage, et peut vous écrire sur cette carte. <a href="/mentions-legales.html#cartes">Vos données</a>' : 'Aucune application à installer, aucune information à donner.'}</p></div>`;
+    $('#vue').innerHTML = `<div style="display:grid;gap:20px"><h1>Votre carte de fidélité</h1>${pass(shop, shop.accueil ?? 0)}${shop.accueil ? `<p>${stamps(shop.accueil)} ${shop.accueil > 1 ? 'offerts' : 'offert'} pour commencer.</p>` : ''}${vrai ? '<label>Votre prénom (facultatif)<input id="prenom" maxlength="30" autocomplete="given-name"></label>' : ''}${wallet() || android() ? badge('ajouter') : '<button class="go" id="ajouter">Ajouter la carte</button>'}<p class="petit">${vrai ? 'Aucune application à installer. Le commerce voit votre prénom, vos tampons et la date de votre dernier passage, et peut vous écrire sur cette carte. <a href="/mentions-legales.html#cartes">Vos données</a>' : 'Aucune application à installer, aucune information à donner.'}</p></div>`;
     $('#ajouter').onclick = add; return;
   }
-  $('#vue').innerHTML = `<div style="display:grid;gap:20px">${pass(shop, card.st, `<div class="qr" role="img" aria-label="QR code à présenter en caisse">${qr('adora:' + id + ':' + c)}</div>`, before)}${wallet() || android() ? `<p>Présentez la carte de votre Wallet en caisse à chaque passage.</p>${badge('wallet')}` : `<p>Présentez ce code en caisse à chaque passage.</p>${vrai ? '<p class="petit">Gardez cette page dans vos favoris pour retrouver la carte.</p>' : `<p class="petit">Démonstration : la carte s’ouvre ici dans le navigateur. ${shop.wallet ? 'Sur iPhone, elle va dans Apple Wallet.' : 'Dans la version finale, elle sera dans Apple Wallet ou Google Wallet.'}</p>`}`}</div>`;
+  $('#vue').innerHTML = `<div style="display:grid;gap:20px">${pass(shop, card.st, `<div class="qr" role="img" aria-label="QR code à présenter en caisse">${qr('adora:' + id + ':' + c)}</div>`, before)}${wallet() || android() ? `<p>Présentez la carte de votre Wallet en caisse à chaque passage.</p>${badge('wallet')}` : `<p>Présentez ce code en caisse à chaque passage.</p>${vrai ? '<p class="petit">Gardez cette page dans vos favoris pour retrouver la carte.</p>' : `<p class="petit">Démonstration : la carte s’ouvre ici dans le navigateur. ${shop.wallet ? 'Sur iPhone, elle va dans Apple Wallet.' : 'Dans la version finale, elle sera dans Apple Wallet ou Google Wallet.'}</p>`}`}${shop.avis ? `<a class="lien" href="${esc(shop.avis)}" target="_blank" rel="noopener">Laisser un avis sur Google</a>` : ''}</div>`;
   if ($('#wallet')) $('#wallet').onclick = toWallet;
 }
 async function add() {
@@ -39,13 +39,15 @@ async function load() {
   try {
     const asked = c, d = await api(null, c ? { id, c } : { id });
     if (asked !== c) return '';
-    const first = !shop || (c && !card), before = card; shop = d.shop; card = d.card; err('');
+    const first = !shop || (c && !card), before = card, change = JSON.stringify(d.shop) !== JSON.stringify(shop); shop = d.shop; card = d.card; err('');
     if (c) history.replaceState(null, '', '#' + id + '.' + c);
-    if (first) show(); else if (card && (card.st !== before?.st)) show(before?.st);
+    if (first) show(); else if (card && (change || card.st !== before?.st)) show(before?.st);
     if (before && card.ev?.i !== before.ev?.i) notify(card.ev.m);
     return JSON.stringify(card ?? '');
-  } catch (e) { err(e.message); if (!shop && e.status === 404 && c) { memo.set('carte-' + id, ''); }
-    if (!shop && e.status) $('#vue').innerHTML = '<div style="display:grid;gap:20px"><h1>Carte introuvable</h1>' + (vrai ? '<p>Demandez au commerce de vous montrer son QR code, puis scannez-le.</p>' : '<p>Les cartes de démonstration sont effacées après 7 jours.</p><a class="btn" href="/demo/?nom=">Créer une démo</a>') + '</div>'; return 'erreur'; }
+  } catch (e) {
+    err(e.message); const perdue = e.status === 404 && (card || !shop); // aussi quand elle est supprimée pendant que la page est ouverte
+    if (perdue) { card = undefined; if (c) memo.set('carte-' + id, ''); }
+    if (perdue || (!shop && e.status)) $('#vue').innerHTML = '<div style="display:grid;gap:20px"><h1>Carte introuvable</h1>' + (vrai ? '<p>Demandez au commerce de vous montrer son QR code, puis scannez-le.</p>' : '<p>Les cartes de démonstration sont effacées après 7 jours.</p><a class="btn" href="/demo/?nom=">Créer une démo</a>') + '</div>'; return 'erreur'; }
 }
 if (!vrai) awake();
 watch(load, vrai ? 5e3 : 2e3);
