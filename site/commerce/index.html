@@ -14,7 +14,7 @@ const gere = new URLSearchParams(location.search).get('carte');
 if (gere) ENTETES = { 'x-cle': memo.get('gestion') ?? '', 'x-commerce': gere };
 const entree = b => api(b, null, null, '/api/acces');
 let moi, view = 'caisse', page = null, cur = null, busy = false, note = '', fait = false, brouillon = {}, filtre = 'tous', visee = 'tous';
-let palier, scanne = false, retourAuto, veille; // client ouvert par son code, pas par la liste : la caisse repart toute seule après le tampon
+let scanne = false, retourAuto, veille; // client ouvert par son code, pas par la liste : la caisse repart toute seule après le tampon
 const vue = h => { $('#vue').innerHTML = `<div class="pile">${h}</div>`; };
 const err = m => { $('.err').textContent = m; if (m) $('.err').scrollIntoView({ block: 'center' }); };
 const patron = () => moi.role === 'patron';
@@ -23,7 +23,6 @@ const secret = more => `<div class="secret"><label>Mot de passe<input name="mdp"
 const heure = t => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 const quand = t => t ? new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '';
 const pl = (n, mot) => `${n} ${mot}${n > 1 ? 's' : ''}`;
-const aPoints = () => moi.shop.mode === 'points';
 
 // Envoie un formulaire en bloquant le bouton
 const envoyer = (f, faire) => { f.onsubmit = async e => {
@@ -104,7 +103,7 @@ function premiersPas() {
   const c = Object.values(moi.cards);
   const pas = [
     { t: 'Essayez la carte sur votre téléphone', p: 'Scannez votre QR code, comme le fera un client.', ok: c.length, v: 'qr', b: 'Afficher mon QR code' },
-    { t: aPoints() ? 'Ajoutez de premiers points' : 'Ajoutez un premier tampon', p: 'Visez le code de cette carte avec l’appareil photo de la caisse.', ok: c.some(x => x.vu) },
+    { t: 'Ajoutez un premier tampon', p: 'Visez le code de cette carte avec l’appareil photo de la caisse.', ok: c.some(x => x.vu) },
     { t: 'Posez l’affiche près de la caisse', p: 'Vos clients la scannent pour prendre la carte.', ok: memo.get('affiche-' + moi.id), v: 'qr', b: 'Voir l’affiche' },
     { t: 'Activez la relance automatique', p: 'Un client qui ne vient plus reçoit votre message tout seul.', ok: moi.relance, page: 'relance', b: 'Choisir le message' },
   ], i = pas.findIndex(x => !x.ok);
@@ -130,13 +129,7 @@ async function scanner() {
   if (!ok) { v.remove(); $('#aide').textContent = 'L’appareil photo n’est pas disponible. Autorisez-le dans le navigateur, ou cherchez le client par son prénom.'; }
   else if (v.isConnected) veille = awake(); // l'écran ne s'éteint pas entre deux clients
 }
-// Carte à points : le caissier tape le montant (1 € = 1 point), puis donne la récompense choisie
-function clientPoints() {
-  const c = moi.cards[cur];
-  vue(`<h1>${esc(c.name)}</h1>${pass(moi.shop, c.st)}<p role="status"${note ? ' class="reussi"' : ''}>${esc(note)}</p>${moi.shop.paliers.filter(p => c.st >= p.n).map(p => `<button class="go" data-act="confirmer" data-p="${p.n}">Donner : ${esc(p.gift)} (${p.n} points)</button>`).join('')}<label>Points à ajouter (1 € = 1 point)<input id="pts" type="number" min="1" max="1000" inputmode="numeric"></label><button class="go" data-act="stamp">Ajouter les points</button><button data-act="suivant">Client suivant</button>${c.st ? '<button class="lien" data-act="retirer">Retirer ces points</button>' : ''}${patron() ? '<button class="lien" data-act="effacer">Supprimer ce client</button>' : ''}`);
-}
 function client(neuf) {
-  if (aPoints()) return clientPoints();
   const c = moi.cards[cur], plein = c.st >= moi.shop.goal, dejaVu = !note && c.vu && new Date(c.vu).toDateString() === new Date().toDateString();
   // Après un tampon, le bouton principal devient « Client suivant » : un toucher de trop n'ajoute rien
   const [un, deux] = plein ? [['confirmer', 'Donner la récompense'], ['suivant', 'Plus tard, client suivant']] : fait ? [['suivant', 'Client suivant'], ['stamp', 'Ajouter un autre tampon']] : [['stamp', 'Ajouter un tampon'], ['suivant', 'Client suivant']];
@@ -172,15 +165,15 @@ async function act(body, done) {
 function clients() {
   const n = Object.keys(moi.cards).length;
   if (!n) return vue('<h1>Vos clients</h1><p>Personne n’a encore votre carte. Faites scanner le QR code à un premier client.</p><button class="go" data-v="qr">Afficher le QR code</button>');
-  vue(`<h1>Vos clients</h1>${patron() ? `<dl class="chiffres"><div><dt>${n > 1 ? 'Clients' : 'Client'}</dt><dd>${n}</dd></div><div><dt>${moi.nouveaux > 1 ? 'Nouveaux' : 'Nouveau'} ce mois</dt><dd>${moi.nouveaux}</dd></div><div><dt>${aPoints() ? 'Points' : moi.mois.t > 1 ? 'Tampons' : 'Tampon'} ce mois</dt><dd>${moi.mois.t}</dd></div><div><dt>${moi.mois.r > 1 ? 'Récompenses' : 'Récompense'} ce mois</dt><dd>${moi.mois.r}</dd></div></dl>` : ''}<label>Chercher un client<input id="q" type="search" autocomplete="off" placeholder="Prénom"></label><div class="puces" role="group" aria-label="Afficher"></div><div id="liste"></div>`);
+  vue(`<h1>Vos clients</h1>${patron() ? `<dl class="chiffres"><div><dt>${n > 1 ? 'Clients' : 'Client'}</dt><dd>${n}</dd></div><div><dt>${moi.nouveaux > 1 ? 'Nouveaux' : 'Nouveau'} ce mois</dt><dd>${moi.nouveaux}</dd></div><div><dt>${moi.mois.t > 1 ? 'Tampons' : 'Tampon'} ce mois</dt><dd>${moi.mois.t}</dd></div><div><dt>${moi.mois.r > 1 ? 'Récompenses' : 'Récompense'} ce mois</dt><dd>${moi.mois.r}</dd></div></dl>` : ''}<label>Chercher un client<input id="q" type="search" autocomplete="off" placeholder="Prénom"></label><div class="puces" role="group" aria-label="Afficher"></div><div id="liste"></div>`);
   $('#q').oninput = liste; liste();
 }
 const sansAccent = t => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 // Mêmes groupes que les messages, plus ceux à qui il manque un ou deux tampons
 const GROUPES = {
   tous: ['Tous', () => true],
-  prets: ['Récompense prête', c => vise(moi.shop, c.st).pret],
-  presque: ['Presque finie', c => { const v = vise(moi.shop, c.st); return !v.pret && c.st > 0 && v.n - c.st <= (aPoints() ? v.n / 5 : 2); }],
+  prets: ['Récompense prête', c => c.st >= moi.shop.goal],
+  presque: ['Presque finie', c => c.st < moi.shop.goal && c.st > 0 && moi.shop.goal - c.st <= 2],
   absents: ['Absents 30 jours', c => Date.now() - (c.vu ?? c.cree ?? 0) > 30 * 864e5],
 };
 function liste() {
@@ -188,14 +181,14 @@ function liste() {
   if (!nb(filtre)) filtre = 'tous';
   $('.puces').innerHTML = Object.keys(GROUPES).filter(k => k === 'tous' || nb(k)).map((k, i, l) => (l.length > 1 ? `<button data-filtre="${k}" aria-pressed="${k === filtre}">${GROUPES[k][0]} <b>${nb(k)}</b></button>` : '')).join('');
   const q = $('#q').value.trim(), nommes = k => Object.entries(moi.cards).filter(([, c]) => GROUPES[k][1](c) && sansAccent(c.name).includes(sansAccent(q))), tous = nommes(filtre).sort(([, a], [, b]) => (b.vu ?? 0) - (a.vu ?? 0));
-  $('#liste').innerHTML = (!q && patron() && CIBLES[filtre] && filtre !== 'tous' ? `<button class="plein" data-ecrire="${filtre}">Écrire à ${nb(filtre) > 1 ? `ces ${nb(filtre)} clients` : 'ce client'}</button>` : '') + (tous.slice(0, 30).map(([c, x]) => `<button class="rang" data-client="${esc(c)}"><span><b>${esc(x.name)}</b><br>${x.vu ? 'Vu le ' + quand(x.vu) : x.cree ? 'Carte prise le ' + quand(x.cree) : 'Pas encore venu'}</span><span class="etat${vise(moi.shop, x.st).pret ? ' pret' : ''}">${vise(moi.shop, x.st).pret ? 'Récompense' : `${x.st}/${vise(moi.shop, x.st).n}<i style="--p:${100 * x.st / vise(moi.shop, x.st).n}%"></i>`}</span></button>`).join('') + (tous.length > 30 ? `<p class="petit">${tous.length - 30} autres. Précisez le prénom.</p>` : '') || `<p>Aucun client « ${esc(q)} »${filtre === 'tous' ? '' : ' dans ce groupe'}.</p>${filtre !== 'tous' && nommes('tous').length ? '<button data-filtre="tous">Chercher dans tous les clients</button>' : '<button data-effacer>Effacer la recherche</button>'}`);
+  $('#liste').innerHTML = (!q && patron() && CIBLES[filtre] && filtre !== 'tous' ? `<button class="plein" data-ecrire="${filtre}">Écrire à ${nb(filtre) > 1 ? `ces ${nb(filtre)} clients` : 'ce client'}</button>` : '') + (tous.slice(0, 30).map(([c, x]) => `<button class="rang" data-client="${esc(c)}"><span><b>${esc(x.name)}</b><br>${x.vu ? 'Vu le ' + quand(x.vu) : x.cree ? 'Carte prise le ' + quand(x.cree) : 'Pas encore venu'}</span><span class="etat${x.st >= goal ? ' pret' : ''}">${x.st >= goal ? 'Récompense' : `${x.st}/${goal}<i style="--p:${100 * x.st / goal}%"></i>`}</span></button>`).join('') + (tous.length > 30 ? `<p class="petit">${tous.length - 30} autres. Précisez le prénom.</p>` : '') || `<p>Aucun client « ${esc(q)} »${filtre === 'tous' ? '' : ' dans ce groupe'}.</p>${filtre !== 'tous' && nommes('tous').length ? '<button data-filtre="tous">Chercher dans tous les clients</button>' : '<button data-effacer>Effacer la recherche</button>'}`);
 }
 
 // --- QR code
 function partager() {
   const n = Object.keys(moi.cards).length;
   vue(`<h1>Faites scanner ce code</h1><div class="qr" role="img" aria-label="QR code pour ajouter la carte">${qr(url())}</div><p>Le client ouvre l’appareil photo de son téléphone, vise le code et touche le lien.${n ? ` ${pl(n, 'client')} ${n > 1 ? 'ont' : 'a'} déjà votre carte.` : ''}</p><button class="go" id="imprimer">Imprimer l’affiche</button><button id="copier">${navigator.share ? 'Envoyer le lien' : 'Copier le lien'}</button><p id="ok" role="status"></p>
-  <div class="affiche" aria-hidden="true" style="--c:${esc(moi.shop.bg)};--t:${ink(moi.shop.bg)}"><div class="haut"><b>${esc(moi.shop.shop)}</b><p>Votre carte de fidélité, dans votre téléphone</p></div><div class="code">${qr(url())}</div><p class="cadeau">${aPoints() ? moi.shop.paliers.map(p => `<b>${esc(p.gift)}</b> à ${p.n} points`).join('<br>') : `<b>${esc(moi.shop.gift)}</b> au bout de ${moi.shop.goal} tampons`}${moi.shop.accueil ? `<br>${bienvenue(moi.shop.accueil)}` : ''}</p><ol><li>Ouvrez l’appareil photo</li><li>Visez le code</li><li>Ajoutez la carte</li></ol><p class="pied">Aucune application à installer</p></div>`);
+  <div class="affiche" aria-hidden="true" style="--c:${esc(moi.shop.bg)};--t:${ink(moi.shop.bg)}"><div class="haut"><b>${esc(moi.shop.shop)}</b><p>Votre carte de fidélité, dans votre téléphone</p></div><div class="code">${qr(url())}</div><p class="cadeau"><b>${esc(moi.shop.gift)}</b> au bout de ${moi.shop.goal} tampons${moi.shop.accueil ? `<br>${bienvenue(moi.shop.accueil)}` : ''}</p><ol><li>Ouvrez l’appareil photo</li><li>Visez le code</li><li>Ajoutez la carte</li></ol><p class="pied">Aucune application à installer</p></div>`);
   $('#imprimer').onclick = () => { memo.set('affiche-' + moi.id, '1'); print(); };
   $('#copier').onclick = async () => {
     if (navigator.share) return navigator.share({ title: 'Carte de fidélité ' + moi.shop.shop, url: url() }).catch(() => {});
@@ -209,7 +202,7 @@ const CIBLES = { tous: 'Tous vos clients', absents: 'Pas venus depuis 30 jours',
 const IDEES = {
   tous: () => ['Nouveauté cette semaine : ', 'Aujourd’hui seulement : ', 'Nous serons fermés du '],
   absents: () => ['Cela fait un moment ! Votre carte vous attend, passez nous voir.', 'Vous nous manquez. Cette semaine : '],
-  prets: () => [`Votre récompense vous attend ! ${aPoints() ? moi.shop.paliers[0].gift : moi.shop.gift}.`],
+  prets: () => [`Votre récompense vous attend ! ${moi.shop.gift}.`],
 };
 const bulle = m => `<div class="message">${moi.shop.logo ? `<img class="rond" src="${esc(moi.shop.logo)}" alt="">` : `<span class="rond" style="background:${accent(moi.shop.bg)}">${dessin(moi.shop.type, moi.shop.bg, accent(moi.shop.bg), 0, 0, 24)}</span>`}<p><b>${esc(moi.shop.shop)}</b><span>${esc(m)}</span></p></div>`;
 function ecrire(b = { m: '', cible: visee }) {
@@ -309,11 +302,7 @@ const contact = () => (moi.contact ?? '').match(/^(.*?)[\s,]*((?:\+|0)[\d .]{8,}
 const PAGES = {
   nom: { t: 'Nom et activité', neuf: 'Votre commerce', vu: s => `${s.shop}, ${s.type === 'autre' ? 'autre activité' : s.type}`, html: s => `<label>Nom du commerce<input name="shop" maxlength="28" required value="${esc(s.shop)}"></label>${activites(s.type)}` },
   style: { t: 'Couleur et logo', neuf: 'Vos couleurs', vu: s => (s.logo ? 'Avec votre logo' : 'Sans logo'), html: s => `${nuancier(s.bg)}<div class="pile"><label class="fichier">${s.logo ? 'Changer le logo' : 'Ajouter votre logo'}<input id="logo" type="file" accept="image/*"></label><div id="cadre" class="pile" hidden><img alt="Logo dans le rond de la carte"><label>Taille<input type="range" id="taille" min="40" max="300" value="100"></label><label>Gauche ou droite<input type="range" id="dx" min="-100" max="100" value="0"></label><label>Haut ou bas<input type="range" id="dy" min="-100" max="100" value="0"></label></div><button type="button" class="lien" id="sanslogo">Retirer le logo</button><label class="fichier">${s.banniere ? 'Changer la bannière' : 'Ajouter une bannière'}<input id="banniere" type="file" accept="image/*"></label><p class="petit">Une photo derrière les tampons, recadrée au centre. Une image large convient mieux.</p><button type="button" class="lien" id="sansbanniere">Retirer la bannière</button><div class="deux"><label>Couleur du texte<input type="color" name="fg" value="${esc(s.fg || ink(s.bg))}"></label><label>Texte automatique<input type="checkbox" name="fgauto"${s.fg ? '' : ' checked'}></label></div><p class="petit">Le logo est facultatif. Sans lui, la carte montre le dessin de votre activité.</p></div>` },
-  cadeau: { t: 'Récompense', neuf: 'La récompense', vu: s => (s.mode === 'points' ? `Carte à points : ${s.paliers.map(p => `${p.n} pour ${p.gift}`).join(', ')}` : `${s.gift}, au bout de ${s.goal} tampons`), html: s => {
-    const pts = s.mode === 'points', neuf = !moi.shop.goal;
-    // Seul Adora choisit le type de carte. Le bloc caché est désactivé : il n'est ni vérifié ni envoyé.
-    return `${gere ? `<fieldset class="choix"><legend>Type de carte</legend>${[['tampons', 'Carte à tampons'], ['points', 'Carte à points (1 € = 1 point)']].map(([v, t]) => `<label><input type="radio" name="mode" value="${v}"${(v === 'points') === pts ? ' checked' : ''}><span>${t}</span></label>`).join('')}</fieldset>` : ''}<fieldset class="pile bloc" data-mode="tampons"${pts ? ' hidden disabled' : ''}><label>Ce que le client gagne<input name="gift" maxlength="40" value="${esc(s.gift)}" placeholder="${CADEAUX[s.type] ?? 'Un café offert'}" required></label><div class="pas"><label>Nombre de tampons<input name="goal" type="number" min="2" max="20" value="${s.goal}" inputmode="numeric" required></label><button type="button" data-pas="-1" aria-label="Un tampon de moins">−</button><button type="button" data-pas="1" aria-label="Un tampon de plus">+</button></div>${neuf ? offerts(brouillon.accueil ?? 2) : ''}</fieldset><fieldset class="pile bloc" data-mode="points"${pts ? '' : ' hidden disabled'}>${[0, 1, 2, 3, 4].map(i => `<div class="deux"><label>Points<input name="n${i}" type="number" min="1" max="10000" inputmode="numeric" value="${s.paliers?.[i]?.n ?? ''}"></label><label>Récompense ${i + 1}<input name="g${i}" maxlength="40" value="${esc(s.paliers?.[i]?.gift)}"></label></div>`).join('')}<p class="petit">Remplissez une ligne par récompense. Laissez les autres vides.</p></fieldset>`;
-  } },
+  cadeau: { t: 'Récompense', neuf: 'La récompense', vu: s => `${s.gift}, au bout de ${s.goal} tampons`, html: s => `<label>Ce que le client gagne<input name="gift" maxlength="40" value="${esc(s.gift)}" placeholder="${CADEAUX[s.type] ?? 'Un café offert'}" required></label><div class="pas"><label>Nombre de tampons<input name="goal" type="number" min="2" max="20" value="${s.goal}" inputmode="numeric" required></label><button type="button" data-pas="-1" aria-label="Un tampon de moins">−</button><button type="button" data-pas="1" aria-label="Un tampon de plus">+</button></div>` },
   adresse: { t: 'Adresse et téléphone', neuf: 'Où vous trouver', vu: () => contact()[0], html: () => `<div class="adresse"><label>Adresse du commerce<input name="adresse" maxlength="95" autocomplete="off" required role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="lieux" aria-describedby="position" placeholder="12 rue des Halles" value="${esc(contact()[0])}"></label><ul id="lieux" role="listbox" aria-label="Adresses proposées" hidden></ul></div><p class="petit" id="position" role="status">${moi.lieu ? 'La carte se propose sur l’écran verrouillé des iPhone près de cette adresse.' : 'Écrivez l’adresse, puis choisissez-la dans la liste. La carte se proposera sur l’écran verrouillé des iPhone à proximité.'}</p><label>Message à proximité<input name="proche" maxlength="80" placeholder="Vous êtes tout près, passez nous voir !" value="${esc(moi.shop.proche)}"></label><label>Téléphone du commerce<input name="tel" type="tel" maxlength="20" autocomplete="tel" required aria-describedby="dos" value="${esc(contact()[1])}"></label><p class="petit" id="dos">L’adresse et le téléphone s’affichent au dos de la carte.</p>` },
 };
 const ETAPES = Object.keys(PAGES);
@@ -349,7 +338,7 @@ function regler() {
   if (page === 'installer') return vue(`${patron() ? retour : ''}<h1>Installer Adora</h1>${/iPhone|iPad/.test(navigator.userAgent) ? `<ol class="etapes"><li>Ouvrez cette page dans Safari.</li><li>Touchez le bouton Partager, le carré avec une flèche vers le haut. Il est parfois rangé derrière les trois points.</li><li>Choisissez « Sur l’écran d’accueil », puis « Ajouter ».</li></ol><p>${patron() ? 'À la première ouverture, reconnectez-vous avec votre e-mail et votre mot de passe.' : 'À la première ouverture, demandez un nouveau code d’accès au gérant et touchez « Scanner un code d’accès ».'}</p>` : '<ol class="etapes"><li>Ouvrez cette page dans Chrome.</li><li>Ouvrez le menu, les trois points en haut à droite.</li><li>Choisissez « Ajouter à l’écran d’accueil » ou « Installer l’application ».</li></ol>'}<button class="go" data-v="caisse">Retour à la caisse</button>`);
   const s = carte();
   if (gere) return vue(`<h1>La carte de ${esc(s.shop)}</h1>${pass(s, 3, '', undefined, 104)}<div>${ETAPES.map(p => rang(p, s)).join('')}</div><a href="/gestion/">Retour à la gestion</a>`);
-  vue(`<h1>Réglages</h1>${pass(s, 3, '', undefined, 104)}<div><h2>Votre carte</h2>${rang('cadeau', s)}<p class="petit">Pour changer le logo, la couleur, le nom ou l’adresse, <a href="/#contact">contactez Adora</a>.</p></div><div><h2>Faire revenir vos clients</h2>${Object.keys(FIDELITE).filter(p => p !== 'accueil' || !aPoints()).map(p => rang(p)).join('')}</div><div><h2>Votre compte</h2><button class="rang" data-page="equipe"><span><b>Équipe</b><br>${esc(moi.equipe.length ? moi.equipe.map(e => e.nom).join(', ') : 'Donner un accès à un employé')}</span></button>${appli ? '' : '<button class="rang" data-installer><span><b>Installer Adora</b><br>L’icône sur votre écran d’accueil</span></button>'}<a class="rang" href="/aide.html#commerce"><span><b>Mode d’emploi</b><br>Et nous contacter</span></a></div><button id="sortir">Se déconnecter</button>`);
+  vue(`<h1>Réglages</h1>${pass(s, 3, '', undefined, 104)}<div><h2>Votre carte</h2>${rang('cadeau', s)}<p class="petit">Pour changer le logo, la couleur, le nom ou l’adresse, <a href="/#contact">contactez Adora</a>.</p></div><div><h2>Faire revenir vos clients</h2>${Object.keys(FIDELITE).map(p => rang(p)).join('')}</div><div><h2>Votre compte</h2><button class="rang" data-page="equipe"><span><b>Équipe</b><br>${esc(moi.equipe.length ? moi.equipe.map(e => e.nom).join(', ') : 'Donner un accès à un employé')}</span></button>${appli ? '' : '<button class="rang" data-installer><span><b>Installer Adora</b><br>L’icône sur votre écran d’accueil</span></button>'}<a class="rang" href="/aide.html#commerce"><span><b>Mode d’emploi</b><br>Et nous contacter</span></a></div><button id="sortir">Se déconnecter</button>`);
   $('#sortir').onclick = async () => { try { await api({ a: 'sortir' }); connexion(); } catch (e) { perdu(e); } };
 }
 const offerts = n => `<fieldset class="choix trois"><legend>Tampons offerts au départ</legend>${[0, 1, 2].map(k => `<label><input type="radio" name="accueil" value="${k}"${k === n ? ' checked' : ''}><span>${k || 'Aucun'}</span></label>`).join('')}</fieldset><p class="petit" id="passages" role="status"></p>`;
@@ -357,29 +346,16 @@ function modifier(p) {
   const neuf = !moi.shop.goal, i = ETAPES.indexOf(p), dernier = i === ETAPES.length - 1;
   if (!neuf) brouillon = {};
   const s = carte(); let lieu, source, logo, banniere; // logo, bannière et lieu : undefined = inchangé, '' ou null = retiré
-  vue(`${neuf ? `<div class="avance" role="img" aria-label="Étape ${i + 1} sur ${ETAPES.length}">${ETAPES.map((_, n) => `<i${n <= i ? ' class="ok"' : ''}></i>`).join('')}</div>` : retour}<h1>${neuf ? PAGES[p].neuf : PAGES[p].t}</h1>${p === 'adresse' ? '' : '<div id="apercu"></div>'}<form id="f" class="pile">${PAGES[p].html(s)}<button class="go">${!neuf ? 'Enregistrer' : dernier ? 'Créer la carte' : 'Continuer'}</button>${neuf && i ? `<button type="button" data-page="${ETAPES[i - 1]}">Retour</button>` : ''}</form>`);
-  const f = $('#f'), lire = () => { const b = Object.fromEntries(new FormData(f)); if (b.goal) b.goal = +b.goal; if (b.accueil) b.accueil = Math.min(+b.accueil, b.goal - 1); if (logo !== undefined) b.logo = logo; if (banniere !== undefined) b.banniere = banniere;
-    if ('fg' in b) { if (b.fgauto) b.fg = ''; delete b.fgauto; }
-    if ('n0' in b) {
-      b.paliers = [0, 1, 2, 3, 4].map(i => ({ n: +b['n' + i], gift: b['g' + i].trim() })).filter(x => x.n || x.gift).sort((a, z) => a.n - z.n);
-      for (const i of [0, 1, 2, 3, 4]) { delete b['n' + i]; delete b['g' + i]; }
-    }
-    return b; };
+  vue(`${neuf ? `<div class="avance" role="img" aria-label="Étape ${i + 1} sur ${ETAPES.length}">${ETAPES.map((_, n) => `<i${n <= i ? ' class="ok"' : ''}></i>`).join('')}</div>` : retour}<h1>${neuf ? PAGES[p].neuf : PAGES[p].t}</h1>${p === 'adresse' ? '' : '<div id="apercu"></div>'}<form id="f" class="pile">${PAGES[p].html(s)}${neuf && p === 'cadeau' ? offerts(brouillon.accueil ?? 2) : ''}<button class="go">${!neuf ? 'Enregistrer' : dernier ? 'Créer la carte' : 'Continuer'}</button>${neuf && i ? `<button type="button" data-page="${ETAPES[i - 1]}">Retour</button>` : ''}</form>`);
+  const f = $('#f'), lire = () => { const b = Object.fromEntries(new FormData(f)); if (b.goal) b.goal = +b.goal; if (b.accueil) b.accueil = Math.min(+b.accueil, b.goal - 1); if (logo !== undefined) b.logo = logo; if (banniere !== undefined) b.banniere = banniere; if ('fg' in b) { if (b.fgauto) b.fg = ''; delete b.fgauto; } return b; };
   const dessiner = () => {
     if (!$('#apercu')) return;
-    const b = { ...s, ...lire() }, pts = b.mode === 'points', liste = (b.paliers ?? []).filter(x => x.n > 0);
-    if (pts && !liste.length) liste.push({ n: 10, gift: 'Votre récompense' });
-    $('#apercu').innerHTML = pass({ ...b, paliers: liste, goal: pts ? liste.at(-1).n : Math.min(20, Math.max(2, Math.round(b.goal) || 10)), shop: b.shop || 'Votre commerce', gift: b.gift || 'Votre récompense' }, pts ? Math.ceil(liste[0].n / 2) : b.accueil ?? 3, '', undefined, 104);
-    if ($('#passages') && !pts) $('#passages').textContent = b.goal >= 2 && b.goal <= 20 ? `Le client gagne après ${pl(b.goal - b.accueil, 'passage')}.${b.accueil ? ' Une carte déjà commencée donne envie de la finir.' : ''}` : '';
+    const b = { ...s, ...lire() }; $('#apercu').innerHTML = pass({ ...b, goal: Math.min(20, Math.max(2, Math.round(b.goal) || 10)), shop: b.shop || 'Votre commerce', gift: b.gift || 'Votre récompense' }, b.accueil ?? 3, '', undefined, 104);
+    if ($('#passages')) $('#passages').textContent = b.goal >= 2 && b.goal <= 20 ? `Le client gagne après ${pl(b.goal - b.accueil, 'passage')}.${b.accueil ? ' Une carte déjà commencée donne envie de la finir.' : ''}` : '';
     if ($('#sanslogo')) { $('#sanslogo').hidden = !b.logo; $('#sansbanniere').hidden = !b.banniere; }
   };
   const recadrer = () => { if (source) logo = $('#cadre img').src = cadrer(source, f.bg.value, +$('#taille').value, +$('#dx').value, +$('#dy').value); };
-  f.oninput = e => {
-    if (['taille', 'dx', 'dy', 'bg'].includes(e.target.id || e.target.name)) recadrer();
-    if (e.target.name === 'fg') f.fgauto.checked = false;
-    if (e.target.name === 'mode') f.querySelectorAll('[data-mode]').forEach(x => { x.hidden = x.disabled = x.dataset.mode !== e.target.value; });
-    dessiner();
-  }; dessiner();
+  f.oninput = e => { if (['taille', 'dx', 'dy', 'bg'].includes(e.target.id || e.target.name)) recadrer(); if (e.target.name === 'fg') f.fgauto.checked = false; dessiner(); }; dessiner();
   if (p === 'style') {
     $('#logo').onchange = async e => { try { if (e.target.files[0]) { source = await lireLogo(e.target.files[0]); $('#taille').value = 100; $('#dx').value = $('#dy').value = 0; $('#cadre').hidden = false; recadrer(); } err(''); } catch (x) { err(x.message); } e.target.value = ''; dessiner(); };
     $('#sanslogo').onclick = () => { logo = ''; source = undefined; $('#cadre').hidden = true; dessiner(); };
@@ -389,12 +365,11 @@ function modifier(p) {
   const aChoisir = p === 'adresse' && adresses(f.adresse, $('#lieux'), l => { lieu = l; });
   envoyer(f, async () => {
     if (aChoisir && aChoisir()) { f.adresse.focus(); throw new Error('Choisissez l’adresse du commerce dans la liste.'); }
-    const { adresse, tel, ...b } = lire();
-    if (b.mode === 'points' && !b.paliers.length) throw new Error('Indiquez au moins une récompense et son nombre de points.'); brouillon = { ...brouillon, ...b };
+    const { adresse, tel, ...b } = lire(); brouillon = { ...brouillon, ...b };
     if (neuf && !dernier) return aller('reglages', { page: ETAPES[i + 1] });
-    const { shop, type, bg, goal, gift, mode, paliers, fg, proche } = carte();
-    await api({ a: 'reglages', shop, type, bg, goal, gift, mode, paliers, fg: fg ?? '', proche: proche ?? '', contact: adresse ? adresse.trim() + '\n' + tel.trim() : moi.contact, ...(brouillon.logo !== undefined && { logo: brouillon.logo }), ...(brouillon.banniere !== undefined && { banniere: brouillon.banniere }), ...(lieu !== undefined && { lieu }) });
-    if (neuf && brouillon.accueil && brouillon.mode !== 'points') await api({ a: 'fideliser', accueil: brouillon.accueil });
+    const { shop, type, bg, goal, gift, fg, proche } = carte();
+    await api({ a: 'reglages', shop, type, bg, goal, gift, fg: fg ?? '', proche: proche ?? '', contact: adresse ? adresse.trim() + '\n' + tel.trim() : moi.contact, ...(brouillon.logo !== undefined && { logo: brouillon.logo }), ...(brouillon.banniere !== undefined && { banniere: brouillon.banniere }), ...(lieu !== undefined && { lieu }) });
+    if (neuf && brouillon.accueil) await api({ a: 'fideliser', accueil: brouillon.accueil });
     brouillon = {};
     if (neuf) { await ouvrir(); if (gere) $('#vue h1').insertAdjacentHTML('afterend', '<p class="reussi" role="status">Carte créée. Envoyez au commerce son lien d’accès depuis la gestion.</p>'); return; }
     await charger(); aller('reglages', {}, true);
@@ -435,20 +410,13 @@ document.addEventListener('click', e => {
   if (k) { aller('caisse', { cur: k }); viser(); }
   if (retirer) act({ a: 'retirer', s: retirer }, () => { moi.equipe = moi.equipe.filter(x => x.s !== retirer); b.closest('.client').remove(); });
   if (a === 'suivant') aller('caisse');
-  if (a === 'confirmer') palier = +b.dataset.p || undefined;
-  if (a === 'confirmer') demander(palier ? `Avez-vous remis la récompense ? ${palier} points seront retirés.` : 'Avez-vous remis la récompense ? La carte repartira de zéro.', 'Pas encore', 'Oui, récompense donnée', 'redeem');
-  if (a === 'effacer') demander(`Supprimer ce client et ses ${aPoints() ? 'points' : 'tampons'} ? C’est définitif.`, 'Garder', 'Oui, supprimer', 'oublier', 'danger');
+  if (a === 'confirmer') demander('Avez-vous remis la récompense ? La carte repartira de zéro.', 'Pas encore', 'Oui, récompense donnée', 'redeem');
+  if (a === 'effacer') demander('Supprimer ce client et ses tampons ? C’est définitif.', 'Garder', 'Oui, supprimer', 'oublier', 'danger');
   if (a === 'pasencore') { note = ''; fait = false; client(); viser(); }
   const avant = moi?.cards[c]?.st;
-  // Carte à points : le montant tapé accompagne la demande
-  let n;
-  if (moi?.shop.mode === 'points' && (a === 'stamp' || a === 'retirer')) {
-    n = Math.trunc(+$('#pts').value);
-    if (!(n > 0 && n <= 1000)) { $('#pts').focus(); return err('Tapez un nombre de points entre 1 et 1000.'); }
-  }
-  if (a === 'stamp') act({ a, c, n }, () => { note = n ? `${pl(n, 'point')} ${n > 1 ? 'ajoutés' : 'ajouté'}.` : 'Tampon ajouté.'; fait = true; navigator.vibrate?.(60); client(avant); if (scanne && !vise(moi.shop, moi.cards[c].st).pret) repartir(); });
-  if (a === 'retirer') act({ a: 'stamp', c, n: n ? -n : -1 }, () => { note = n ? 'Points retirés.' : 'Tampon retiré.'; fait = false; client(); });
-  if (a === 'redeem') act({ a, c, p: palier }, () => { note = 'Récompense donnée.'; fait = true; client(); });
+  if (a === 'stamp') act({ a, c }, () => { note = 'Tampon ajouté.'; fait = true; navigator.vibrate?.(60); client(avant); if (scanne && moi.cards[c].st < moi.shop.goal) repartir(); });
+  if (a === 'retirer') act({ a: 'stamp', c, n: -1 }, () => { note = 'Tampon retiré.'; fait = false; client(); });
+  if (a === 'redeem') act({ a, c }, () => { note = 'Récompense donnée.'; fait = true; client(); });
   if (a === 'oublier') act({ a: 'effacer', c }, () => { delete moi.cards[c]; aller('clients', {}, true); });
 });
 const reseau = () => { $('#reseau').textContent = navigator.onLine ? '' : 'Pas de connexion. Attendez qu’elle revienne pour ajouter un tampon.'; };

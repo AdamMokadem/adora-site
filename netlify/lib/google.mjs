@@ -33,13 +33,13 @@ export const classId = id => `${conf.issuer}.${estCommerce(id) ? 'commerce' : 'd
 export const objectId = (id, c) => `${conf.issuer}.carte-${id}.${c}`;
 export const image = (origin, id, type, more = '') => ({ sourceUri: { uri: `${origin}/api/google/image?id=${id}&t=${type}${more}` } });
 export const progress = (d, id, st, origin) => {
-  const pts = d.mode === 'points', n = Math.min(st, d.goal);
-  return { loyaltyPoints: { label: pts ? 'Points' : 'Tampons', balance: { string: pts ? String(st) : `${n}/${d.goal}` } }, heroImage: image(origin, id, 'bande', `&n=${n}&v=${d.v ?? 0}`) };
+  const n = Math.min(st, d.goal);
+  return { loyaltyPoints: { label: 'Tampons', balance: { string: `${n}/${d.goal}` } }, heroImage: image(origin, id, 'bande', `&n=${n}&v=${d.v ?? 0}`) };
 };
 
 // Google garde un champ absent de la demande : null retire le lien d'avis
 export const classe = (d, id, origin) => ({ ...(d.avis !== undefined && { linksModuleData: d.avis && { uris: [{ id: 'avis', uri: d.avis, description: 'Laisser un avis sur Google' }] } }), issuerName: d.shop, programName: 'Carte de fidélité', programLogo: image(origin, id, 'logo', '&v=' + (d.v ?? 0)), hexBackgroundColor: d.bg, reviewStatus: 'UNDER_REVIEW' });
-export const textes = d => ({ textModulesData: [{ id: 'cadeau', header: d.mode === 'points' ? 'Vos récompenses' : `Au bout de ${d.goal} tampons`, body: d.mode === 'points' ? d.paliers.map(p => `${p.n} points : ${p.gift}`).join('\n') : d.gift }, ...(d.contact ? [{ id: 'contact', header: d.shop, body: d.contact }] : [])] });
+export const textes = d => ({ textModulesData: [{ id: 'cadeau', header: `Au bout de ${d.goal} tampons`, body: d.gift }, ...(d.contact ? [{ id: 'contact', header: d.shop, body: d.contact }] : [])] });
 
 const verifie = async (quoi, r) => { if (!r.ok) console.error('Google refuse', quoi, r.status, await r.text()); };
 // Google limite à 3 notifications par carte et par 24 h : au-delà, le message s'ajoute sans sonner

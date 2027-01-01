@@ -29,23 +29,7 @@ globalThis.accent = c => {
 globalThis.dessin = (type, color, cut, x, y, size) => `<svg x="${x}" y="${y}" width="${size}" height="${size}" viewBox="0 0 24 24" color="${color}">${(ICONS[type] || ICONS.autre).replaceAll('var(--cut)', cut)}</svg>`;
 // La bande de tampons. Ceux à partir de `neuf` portent une classe, pour l'animation dans le navigateur.
 // `banniere` : photo du commerce derrière les tampons ; les ronds vides deviennent blancs pour rester visibles
-// Ce que le client vise : la récompense des tampons, ou le palier de points (le plus haut atteint, sinon le premier)
-globalThis.vise = ({ mode, paliers, goal, gift }, st) => {
-  if (mode !== 'points') return { pret: st >= goal, n: goal, gift };
-  const atteint = paliers.filter(p => st >= p.n).pop();
-  return { pret: !!atteint, ...(atteint ?? paliers[0]) };
-};
-// Carte à points : une jauge, et un repère par palier (sans texte : les polices ne sont pas garanties sur le serveur)
-// shortcut: des paliers très proches se chevauchent, à écarter si un commerce le fait
-const jauge = ({ type, bg, goal, paliers, banniere }, st, W, H) => {
-  const x = n => +(30 + (W - 60) * Math.min(n, goal) / goal).toFixed(2), y = H / 2;
-  const trait = (a, more) => `<rect x="30" y="${y - 6}" width="${+a.toFixed(2)}" height="12" rx="6" ${more}/>`;
-  const reperes = paliers.map(p => `<circle cx="${x(p.n)}" cy="${y}" r="17" fill="${st >= p.n ? bg : '#fff'}" stroke="${bg}" stroke-width="2"/>${dessin(type, st >= p.n ? ink(bg) : bg, st >= p.n ? bg : '#ffffff', x(p.n) - 10, y - 10, 20)}`).join('');
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}"><rect width="${W}" height="${H}" fill="${accent(bg)}"/>${banniere ? `<image href="${banniere}" width="${W}" height="${H}" preserveAspectRatio="xMidYMid slice"/>` : ''}${trait(W - 60, 'fill="#fff" fill-opacity=".85"')}${st > 0 ? trait(Math.max(12, x(st) - 30), `fill="${bg}"`) : ''}${reperes}</svg>`;
-};
-globalThis.bande = (carte, st, W = 375, H = 144, neuf = Infinity) => {
-  if (carte.mode === 'points') return jauge(carte, st, W, H);
-  const { type, bg, goal, banniere } = carte;
+globalThis.bande = ({ type, bg, goal, banniere }, st, W = 375, H = 144, neuf = Infinity) => {
   const cols = goal > 5 ? Math.ceil(goal / 2) : goal, rows = Math.ceil(goal / cols);
   const step = Math.min(62, (W - 28) / cols, (H - 16) / rows), r = step * .42, f = n => +n.toFixed(2);
   const ronds = Array.from({ length: goal }, (_, i) => {

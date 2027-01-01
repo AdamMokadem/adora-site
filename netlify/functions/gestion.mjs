@@ -33,7 +33,7 @@ export default async req => {
     if (req.method === 'GET') {
       // shortcut: relit chaque commerce, à remplacer par une base de données vers 100 commerces
       const { blobs } = await boite('commerces').list(), tous = await Promise.all(blobs.map(async ({ key }) => [key, await boite('commerces').get(key, { type: 'json' })]));
-      return json({ commerces: tous.filter(([, d]) => d).map(([id, d]) => ({ id, shop: d.shop, email: d.email, cree: d.cree, off: !!d.off, pret: !!d.goal, mode: d.mode, cartes: Object.keys(d.cards).length, mois: d.mois ?? {} })).sort((a, b) => b.cree - a.cree) });
+      return json({ commerces: tous.filter(([, d]) => d).map(([id, d]) => ({ id, shop: d.shop, email: d.email, cree: d.cree, off: !!d.off, pret: !!d.goal, cartes: Object.keys(d.cards).length, mois: d.mois ?? {} })).sort((a, b) => b.cree - a.cree) });
     }
     const b = await corps(req, actions);
     return json(await actions[b.a](b));
