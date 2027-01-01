@@ -125,7 +125,7 @@ test('un message ciblé ne touche que les bons clients', async () => {
   d.cards[absent].cree -= 40 * 864e5; await forcer(id, d);
   const vus = await moi(cookie);
   assert.deepEqual(vus.cibles, { tous: 3, absents: 1, prets: 1 });
-  assert.deepEqual(cartes.map(c => vus.cards[c].absent), [undefined, true, undefined], 'la liste des clients montre le même groupe');
+  assert.equal(vus.cards[absent].cree, d.cards[absent].cree, 'la liste des clients peut montrer le même groupe');
   assert.equal((await moi(cookie, { a: 'message', m: 'Revenez !', cible: 'absents' })).sent, 1);
   assert.deepEqual([await lire(absent), await lire(recent)], ['Revenez !', undefined]);
   assert.equal((await moi(cookie, { a: 'message', m: 'x', cible: 'constructor' })).s, 400);

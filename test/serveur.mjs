@@ -22,6 +22,7 @@ export async function start(port = 0) {
     const u = new URL(q.url, 'http://' + q.headers.host);
     const fn = api[u.pathname.match(/^\/api\/(\w+)/)?.[1]];
     if (fn) {
+      if (q.method === 'POST') await new Promise(r => setTimeout(r, 20)); // même raison que forcer()
       const body = []; for await (const c of q) body.push(c);
       const r = await fn(new Request(u, { method: q.method, headers: q.headers, body: q.method === 'GET' ? undefined : Buffer.concat(body) }));
       s.writeHead(r.status, Object.fromEntries(r.headers)); return s.end(Buffer.from(await r.arrayBuffer()));

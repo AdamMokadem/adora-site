@@ -34,7 +34,7 @@ L'en-tête et le pied de page sont répétés dans `index.html`, `aide.html`, `m
 | Envoi en cours | `aria-busy="true"` sur le bouton : la roue s'affiche |
 | Action réussie, erreur | `.reussi`, `.err` |
 | Ligne à toucher (client, réglage) | `.rang` |
-| Filtrer une liste, avec le nombre de chaque groupe | `.filtres` |
+| Filtrer une liste avec le nombre de chaque groupe, ou proposer des débuts de texte | `.puces` |
 | Choix parmi quelques options | `.choix`, ou `activites()` et `nuancier()` de `site/demo/commun.js` |
 
 Le tarif (29 € par mois) est écrit dans `site/index.html`, `site/aide.html` et `site/demo/index.html`.

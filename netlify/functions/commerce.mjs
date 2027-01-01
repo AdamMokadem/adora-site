@@ -7,7 +7,7 @@ import * as google from '../lib/google.mjs';
 
 const pub = async (d, id) => ({ shop: d.shop, type: d.type, bg: d.bg, goal: d.goal, gift: d.gift, accueil: d.accueil || undefined, avis: d.avis || undefined, logo: d.logo && `/api/google/image?id=${id}&t=logo&v=${d.v}`, wallet: apple.ready(), google: await google.ready() });
 // Les jetons de notification des iPhone (dev) ne sortent jamais du serveur
-const face = ({ name, st, ev, vu }) => ({ name, st, ev, vu });
+const face = ({ name, st, ev, vu, cree }) => ({ name, st, ev, vu, cree });
 // À qui écrire
 const ABSENT = 30 * 864e5;
 const CIBLES = { tous: () => true, absents: c => Date.now() - passage(c) > ABSENT, prets: (c, d) => c.st >= d.goal };
@@ -98,7 +98,7 @@ export default async req => {
     }
     const { id, cle, d, role } = await qui(req);
     if (req.method === 'GET') return json({
-      id, role, off: d.off, shop: await pub(d, id), cards: Object.fromEntries(Object.entries(d.cards).map(([c, card]) => [c, { ...face(card), absent: CIBLES.absents(card) || undefined }])),
+      id, role, off: d.off, shop: await pub(d, id), cards: Object.fromEntries(Object.entries(d.cards).map(([c, card]) => [c, face(card)])),
       ...(role === 'patron' && { contact: d.contact, lieu: !!d.lieu, mois: { t: 0, r: 0, l: 0, v: 0, ...d.mois?.[mois()] }, relance: d.relance ?? null, demain: aRelancer(d).length, nouveaux: Object.values(d.cards).filter(c => c.cree && mois(c.cree) === mois()).length, msgs: d.msgs ?? [],
         cibles: Object.fromEntries(Object.keys(CIBLES).map(k => [k, Object.keys(viser(d, k)).length])),
          equipe: Object.entries(d.ses).filter(([, s]) => s.r === 'caisse').map(([s, { nom }]) => ({ s, nom })) }),
