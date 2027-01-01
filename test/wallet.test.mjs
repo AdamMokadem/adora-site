@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { start } from './serveur.mjs';
+import { start, forcer } from './serveur.mjs';
 import { conf, empreinte } from '../netlify/lib/acces.mjs';
 import { boite } from '../netlify/lib/fiches.mjs';
 import relances from '../netlify/functions/relances.mjs';
@@ -84,7 +84,7 @@ test('la carte d’un vrai commerce n’expire pas, porte ses coordonnées et su
   // Le lien d'avis arrive au dos, puis la relance automatique sur l'iPhone
   await j('/api/commerce', { a: 'fideliser', avis: 'https://g.page/r/x/review', relance: { j: 15, m: 'Revenez nous voir' } }, { cookie });
   const d = await boite('commerces').get(id, { type: 'json' });
-  d.cards[c].cree -= 16 * 864e5; await boite('commerces').setJSON(id, d); pushes.length = 0;
+  d.cards[c].cree -= 16 * 864e5; await forcer(id, d); pushes.length = 0;
   await relances();
   assert.deepEqual(pushes, [['/3/device/ef', TYPE]]);
   p = await open(await real(`${p.webServiceURL}/v1/passes/${TYPE}/${p.serialNumber}`, { headers: auth }));

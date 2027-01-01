@@ -2,7 +2,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import { getStore } from '@netlify/blobs';
-import { start } from './serveur.mjs';
+import { start, forcer } from './serveur.mjs';
 import { conf, empreinte } from '../netlify/lib/acces.mjs';
 import { conf as gconf, secrets } from '../netlify/lib/google.mjs';
 import { boite } from '../netlify/lib/fiches.mjs';
@@ -122,8 +122,10 @@ test('un message ciblé ne touche que les bons clients', async () => {
   const [pret, absent, recent] = cartes, lire = c => call(`/api/commerce?id=${id}&c=${c}`).then(d => d.card.ev?.m);
   for (let i = 0; i < 2; i++) await moi(cookie, { a: 'stamp', c: pret });
   const d = await boite('commerces').get(id, { type: 'json' });
-  d.cards[absent].cree -= 40 * 864e5; await boite('commerces').setJSON(id, d);
-  assert.deepEqual((await moi(cookie)).cibles, { tous: 3, absents: 1, prets: 1 });
+  d.cards[absent].cree -= 40 * 864e5; await forcer(id, d);
+  const vus = await moi(cookie);
+  assert.deepEqual(vus.cibles, { tous: 3, absents: 1, prets: 1 });
+  assert.deepEqual(cartes.map(c => vus.cards[c].absent), [undefined, true, undefined], 'la liste des clients montre le même groupe');
   assert.equal((await moi(cookie, { a: 'message', m: 'Revenez !', cible: 'absents' })).sent, 1);
   assert.deepEqual([await lire(absent), await lire(recent)], ['Revenez !', undefined]);
   assert.equal((await moi(cookie, { a: 'message', m: 'x', cible: 'constructor' })).s, 400);
@@ -136,7 +138,7 @@ test('un message ciblé ne touche que les bons clients', async () => {
 test('la relance part une seule fois par absence, aux clients joignables, et compte les retours', async () => {
   const { id, cookie } = await ouvrir(), c = {}, fiche = () => boite('commerces').get(id, { type: 'json' });
   for (const nom of ['absent', 'recent', 'sansWallet']) c[nom] = (await acces({ a: 'rejoindre', id, nom })).c;
-  const vieillir = async j => { const d = await fiche(); d.cards[c.absent].g = d.cards[c.recent].g = 1; for (const k of ['absent', 'sansWallet']) for (const q of ['cree', 'vu', 'rel']) if (d.cards[c[k]][q]) d.cards[c[k]][q] -= j * 864e5; await boite('commerces').setJSON(id, d); };
+  const vieillir = async j => { const d = await fiche(); d.cards[c.absent].g = d.cards[c.recent].g = 1; for (const k of ['absent', 'sansWallet']) for (const q of ['cree', 'vu', 'rel']) if (d.cards[c[k]][q]) d.cards[c[k]][q] -= j * 864e5; await forcer(id, d); };
   await vieillir(40); await relances();
   assert.equal((await fiche()).cards[c.absent].ev, undefined, 'rien sans activation');
   for (const x of [{ j: 7, m: 'x' }, { j: 30, m: ' ' }, { m: 'x' }]) assert.equal((await moi(cookie, { a: 'fideliser', relance: x })).s, 400);

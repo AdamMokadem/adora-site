@@ -3,14 +3,14 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#04141a"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Adora">
 <link rel="manifest" href="/commerce/app.webmanifest"><link rel="apple-touch-icon" href="/commerce/icone-180.png"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/app.css"></head><body>
-<main><div class="barre"><a class="retour" href="/" aria-label="Adora, retour au site"><svg class="logo" viewBox="0 0 3408 1115" aria-hidden="true"><use href="/logo.svg#mot"/></svg></a><span id="enseigne"></span></div><div id="vue"><p>Chargement…</p></div><p class="err" role="alert"></p></main>
+<main><div class="barre"><a class="retour" href="/" aria-label="Adora, retour au site"><svg class="logo" viewBox="0 0 3408 1115" aria-hidden="true"><use href="/logo.svg#mot"/></svg></a><span id="enseigne"></span></div><p class="suite" id="reseau" role="status"></p><div id="vue"><p>Chargement…</p></div><p class="err" role="alert"></p></main>
 <div class="onglets" hidden><button data-v="caisse">Caisse</button><button data-v="clients">Clients</button><button data-v="qr">QR code</button><button data-v="message">Message</button><button data-v="reglages">Réglages</button></div>
 <script src="/demo/qrcode.js"></script><script src="/demo/jsqr.js"></script><script src="/demo/icones.js"></script><script src="/demo/commun.js"></script>
 <script type="module">
 // /commerce/ : espace du commerçant. /commerce/#<commerce>.<invitation> : première connexion, nouveau mot de passe ou accès d'un employé
 API = '/api/commerce';
 const entree = b => api(b, null, null, '/api/acces');
-let moi, view = 'caisse', page = null, cur = null, busy = false, note = '', fait = false, brouillon = {};
+let moi, view = 'caisse', page = null, cur = null, busy = false, note = '', fait = false, brouillon = {}, tri = 'tous', veille;
 const vue = h => { $('#vue').innerHTML = `<div class="pile">${h}</div>`; };
 const err = m => { $('.err').textContent = m; if (m) $('.err').scrollIntoView({ block: 'center' }); };
 const patron = () => moi.role === 'patron';
@@ -78,7 +78,7 @@ function montrer(v, p, c) {
 }
 addEventListener('popstate', e => { if (moi && e.state) montrer(e.state.v, e.state.p, e.state.c); });
 function render() {
-  stop(); err(''); $('#enseigne').textContent = moi.shop.shop ?? '';
+  stop(); veille?.then(v => v?.release()); veille = null; err(''); $('#enseigne').textContent = moi.shop.shop ?? '';
   document.querySelectorAll('.onglets button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === view));
   if (view === 'caisse') cur && moi.cards[cur] ? client() : scanner(); else ({ clients, qr: partager, message: ecrire, reglages: regler })[view]();
   if (moi.off) $('#vue').insertAdjacentHTML('afterbegin', '<p class="suite">Ce compte est en pause : les tampons ne peuvent pas être ajoutés. <a href="/#contact">Contactez Adora</a>.</p>');
@@ -122,6 +122,7 @@ async function scanner() {
     if (vu !== c) { vu = c; charger().then(() => { if (!v.isConnected) return; if (moi.cards[c]) trouve(c); else $('#aide').textContent = 'Cette carte a été supprimée.'; }).catch(e => { vu = ''; perdu(e); }); }
   });
   if (!ok) { v.remove(); $('#aide').textContent = 'L’appareil photo n’est pas disponible. Autorisez-le dans le navigateur, ou cherchez le client par son prénom.'; }
+  else if (v.isConnected) veille = awake(); // l'écran ne s'éteint pas entre deux clients
 }
 function client(neuf) {
   const c = moi.cards[cur], plein = c.st >= moi.shop.goal, dejaVu = !note && c.vu && new Date(c.vu).toDateString() === new Date().toDateString();
@@ -152,11 +153,17 @@ async function act(body, done) {
 function clients() {
   const n = Object.keys(moi.cards).length;
   if (!n) return vue('<h1>Vos clients</h1><p>Personne n’a encore votre carte. Faites scanner le QR code à un premier client.</p><button class="go" data-v="qr">Afficher le QR code</button>');
-  vue(`<h1>Vos clients</h1>${patron() ? `<dl class="chiffres"><div><dt>${n > 1 ? 'Clients' : 'Client'}</dt><dd>${n}</dd></div><div><dt>${moi.nouveaux > 1 ? 'Nouveaux' : 'Nouveau'} ce mois</dt><dd>${moi.nouveaux}</dd></div><div><dt>${moi.mois.t > 1 ? 'Tampons' : 'Tampon'} ce mois</dt><dd>${moi.mois.t}</dd></div><div><dt>${moi.mois.r > 1 ? 'Récompenses' : 'Récompense'} ce mois</dt><dd>${moi.mois.r}</dd></div></dl>` : ''}<label>Chercher un client<input id="q" type="search" autocomplete="off" placeholder="Prénom"></label><div id="liste"></div>`);
+  vue(`<h1>Vos clients</h1>${patron() ? `<dl class="chiffres"><div><dt>${n > 1 ? 'Clients' : 'Client'}</dt><dd>${n}</dd></div><div><dt>${moi.nouveaux > 1 ? 'Nouveaux' : 'Nouveau'} ce mois</dt><dd>${moi.nouveaux}</dd></div><div><dt>${moi.mois.t > 1 ? 'Tampons' : 'Tampon'} ce mois</dt><dd>${moi.mois.t}</dd></div><div><dt>${moi.mois.r > 1 ? 'Récompenses' : 'Récompense'} ce mois</dt><dd>${moi.mois.r}</dd></div></dl>` : ''}<label>Chercher un client<input id="q" type="search" autocomplete="off" placeholder="Prénom"></label><div class="filtres" role="group" aria-label="Clients affichés">${Object.entries(TRIS).map(([k, t]) => `<button data-tri="${k}">${t} <b>${groupe(k).length}</b></button>`).join('')}</div><div id="ecrire"></div><div id="liste"></div>`);
   $('#q').oninput = liste; liste();
 }
+// Les mêmes groupes que dans Message (CIBLES), pour voir qui ils sont avant de leur écrire
+const TRIS = { tous: 'Tous', absents: 'Absents', prets: 'Récompense' };
+const groupe = k => Object.entries(moi.cards).filter(([, c]) => k === 'tous' || (k === 'absents' ? c.absent : c.st >= moi.shop.goal));
 function liste() {
-  const q = $('#q').value.trim().toLowerCase(), tous = Object.entries(moi.cards).filter(([, c]) => c.name.toLowerCase().includes(q)).sort(([, a], [, b]) => (b.vu ?? 0) - (a.vu ?? 0));
+  if (!groupe(tri).length) tri = 'tous';
+  document.querySelectorAll('[data-tri]').forEach(b => { b.setAttribute('aria-pressed', b.dataset.tri === tri); b.disabled = !groupe(b.dataset.tri).length; });
+  $('#ecrire').innerHTML = tri === 'tous' ? '' : `<p>${CIBLES[tri]} : ${pl(groupe(tri).length, 'client')}.</p>${patron() ? `<button data-ecrire="${tri}">Écrire à ${groupe(tri).length > 1 ? 'ces clients' : 'ce client'}</button>` : ''}`;
+  const q = $('#q').value.trim().toLowerCase(), tous = groupe(tri).filter(([, c]) => c.name.toLowerCase().includes(q)).sort(([, a], [, b]) => (b.vu ?? 0) - (a.vu ?? 0));
   $('#liste').innerHTML = tous.slice(0, 30).map(([c, x]) => `<button class="rang" data-client="${esc(c)}"><span><b>${esc(x.name)}</b><br>${x.vu ? 'Vu le ' + quand(x.vu) : 'Pas encore de tampon'}</span><span class="etat${x.st >= moi.shop.goal ? ' pret' : ''}">${x.st >= moi.shop.goal ? 'Récompense' : `${x.st}/${moi.shop.goal}`}</span></button>`).join('') + (tous.length > 30 ? `<p class="petit">${tous.length - 30} autres. Précisez le prénom.</p>` : '') || '<p>Aucun client de ce nom.</p>';
 }
 
@@ -175,7 +182,7 @@ function partager() {
 // --- Message
 const CIBLES = { tous: 'Tous vos clients', absents: 'Pas venus depuis 30 jours', prets: 'Récompense à retirer' };
 const bulle = m => `<div class="message">${moi.shop.logo ? `<img class="rond" src="${esc(moi.shop.logo)}" alt="">` : `<span class="rond" style="background:${accent(moi.shop.bg)}">${dessin(moi.shop.type, moi.shop.bg, accent(moi.shop.bg), 0, 0, 24)}</span>`}<p><b>${esc(moi.shop.shop)}</b><span>${esc(m)}</span></p></div>`;
-function ecrire(b = { m: '', cible: 'tous' }) {
+function ecrire(b = { m: '', cible: moi.cibles[page] ? page : 'tous' }) {
   const n = moi.cibles, exemple = 'Ce week-end, toutes les pizzas à 5 €';
   if (!n.tous) return vue('<h1>Écrire à vos clients</h1><p>Personne n’a encore votre carte. Faites d’abord scanner le QR code, puis revenez écrire votre message.</p><button class="go" data-v="qr">Afficher le QR code</button>');
   vue(`<h1>Écrire à vos clients</h1><form id="m" class="pile"><fieldset class="choix"><legend>À qui ?</legend>${Object.entries(CIBLES).map(([k, t]) => `<label><input type="radio" name="cible" value="${k}"${k === b.cible ? ' checked' : ''}${n[k] ? '' : ' disabled'}><span>${t}</span><b>${n[k]}</b></label>`).join('')}</fieldset><label>Message<textarea name="m" rows="3" maxlength="120" required aria-describedby="reste" placeholder="${exemple}">${esc(b.m)}</textarea></label><p class="petit" id="reste"></p><div id="bulle"></div><button class="go">Relire avant d’envoyer</button></form>${moi.msgs.length ? `<h2>Derniers messages</h2>${moi.msgs.map(x => `<div class="client"><span><b>${esc(x.m)}</b><br>${quand(x.t)}, ${pl(x.sent, 'client')}</span></div>`).join('')}` : ''}${rang('relance')}<p class="petit">Le message arrive sur les cartes installées dans un Wallet. Gardez-le pour les vraies nouvelles : trop de messages font supprimer la carte. Sur Android, Google limite à 3 notifications par jour, tampons compris.</p>`);
@@ -356,6 +363,8 @@ document.addEventListener('click', e => {
   if ('masquer' in b.dataset) { memo.set('guide-' + moi.id, '1'); return render(); }
   const { v, page: p, pas, client: k, act: a, retirer } = b.dataset, c = cur;
   if (v) aller(v);
+  if (b.dataset.tri) { tri = b.dataset.tri; liste(); }
+  if (b.dataset.ecrire) aller('message', { page: b.dataset.ecrire });
   if (p !== undefined) aller('reglages', { page: p || null });
   if (pas) { const i = $('[name=goal]'); i.value = Math.min(20, Math.max(2, (+i.value || 10) + +pas)); i.dispatchEvent(new Event('input', { bubbles: true })); }
   if (k) { aller('caisse', { cur: k }); viser(); }
@@ -370,6 +379,8 @@ document.addEventListener('click', e => {
   if (a === 'redeem') act({ a, c }, () => { note = 'Récompense donnée.'; fait = true; client(); });
   if (a === 'oublier') act({ a: 'effacer', c }, () => { delete moi.cards[c]; aller('clients', {}, true); });
 });
+const reseau = () => { $('#reseau').textContent = navigator.onLine ? '' : 'Pas de connexion. Attendez qu’elle revienne pour ajouter un tampon.'; };
+addEventListener('online', reseau); addEventListener('offline', reseau); reseau();
 // Au retour sur la page, relit la fiche sauf si un formulaire est en cours
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return stop();

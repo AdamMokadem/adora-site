@@ -98,7 +98,7 @@ export default async req => {
     }
     const { id, cle, d, role } = await qui(req);
     if (req.method === 'GET') return json({
-      id, role, off: d.off, shop: await pub(d, id), cards: Object.fromEntries(Object.entries(d.cards).map(([c, card]) => [c, face(card)])),
+      id, role, off: d.off, shop: await pub(d, id), cards: Object.fromEntries(Object.entries(d.cards).map(([c, card]) => [c, { ...face(card), absent: CIBLES.absents(card) || undefined }])),
       ...(role === 'patron' && { contact: d.contact, lieu: !!d.lieu, mois: { t: 0, r: 0, l: 0, v: 0, ...d.mois?.[mois()] }, relance: d.relance ?? null, demain: aRelancer(d).length, nouveaux: Object.values(d.cards).filter(c => c.cree && mois(c.cree) === mois()).length, msgs: d.msgs ?? [],
         cibles: Object.fromEntries(Object.keys(CIBLES).map(k => [k, Object.keys(viser(d, k)).length])),
          equipe: Object.entries(d.ses).filter(([, s]) => s.r === 'caisse').map(([s, { nom }]) => ({ s, nom })) }),
