@@ -21,13 +21,15 @@ async function authority(x509) {
 
 function images(d, st) {
   const out = {}, band = strip(d, st), logo = mark(d);
-  for (const [k, s] of [['', 1], ['@2x', 2], ['@3x', 3]]) Object.assign(out, { [`strip${k}.png`]: png(band, 375 * s), [`icon${k}.png`]: png(logo, 29 * s), [`logo${k}.png`]: png(logo, 36 * s) });
+  for (const [k, s] of [['', 1], ['@2x', 2], ['@3x', 3]]) Object.assign(out, { [`icon${k}.png`]: png(logo, 29 * s), [`logo${k}.png`]: png(logo, 36 * s), ...(!d.banniere && { [`strip${k}.png`]: png(band, 375 * s) }) });
+  // Avec une photo, une seule taille : trois PNG pèseraient plusieurs Mo à chaque mise à jour
+  if (d.banniere) out['strip@2x.png'] = png(band, 750);
   return out;
 }
 
 async function pkpass(d, id, c, origin) {
   const card = cardOf(d, c), { cert, key, x509, type, team } = creds(), rgb = h => `rgb(${[1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)).join(',')})`;
-  const st = Math.min(card.st, d.goal), fg = rgb(ink(d.bg)), vrai = estCommerce(id), ne = vrai ? card.cree : debut(id);
+  const st = Math.min(card.st, d.goal), fg = rgb(d.fg || ink(d.bg)), vrai = estCommerce(id), ne = vrai ? card.cree : debut(id);
   const pass = {
     formatVersion: 1, passTypeIdentifier: type, teamIdentifier: team, serialNumber: serial(id, c),
     organizationName: d.shop, logoText: d.shop, description: 'Carte de fidélité ' + d.shop,
@@ -35,12 +37,12 @@ async function pkpass(d, id, c, origin) {
     webServiceURL: origin + '/api/wallet', authenticationToken: token(d, c), sharingProhibited: true,
     ...(!vrai && { expirationDate: new Date(ne + 7 * 864e5).toISOString().replace(/\.\d+/, '') }),
     barcodes: [{ format: 'PKBarcodeFormatQR', message: `adora:${id}:${c}`, messageEncoding: 'iso-8859-1' }],
-    ...(d.lieu && { locations: [{ latitude: d.lieu.lat, longitude: d.lieu.lng, relevantText: 'Vous êtes tout près, passez nous voir !' }] }),
+    ...(d.lieu && { locations: [{ latitude: d.lieu.lat, longitude: d.lieu.lng, relevantText: d.proche || 'Vous êtes tout près, passez nous voir !' }] }),
     storeCard: {
       headerFields: [{ key: 'tampons', label: 'TAMPONS', value: `${st}/${d.goal}` }],
       secondaryFields: [{ key: 'cadeau', label: st >= d.goal ? 'À RETIRER EN CAISSE' : `AU BOUT DE ${d.goal} TAMPONS`, value: d.gift }],
       // changeMessage fait apparaître la notification quand la valeur change
-      backFields: [{ key: 'nouvelle', label: 'Dernière nouvelle', value: card.ev?.m ?? 'Bienvenue !', changeMessage: '%@' }, { key: 'aide', label: 'Comment ça marche', value: 'Présentez cette carte en caisse à chaque passage.' + (vrai ? '' : ' Carte de démonstration Adora, effacée après 7 jours.') }, ...(vrai ? [{ key: 'contact', label: d.shop, value: d.contact }, { key: 'adora', label: 'Carte fournie par Adora', value: 'adoracompany.contact@proton.me\n06 17 92 31 87\n' + origin + '/mentions-legales.html' }] : [])],
+      backFields: [{ key: 'nouvelle', label: 'Dernière nouvelle', value: card.ev?.m ?? 'Bienvenue !', changeMessage: '%@' }, { key: 'aide', label: 'Comment ça marche', value: 'Présentez cette carte en caisse à chaque passage.' + (vrai ? '' : ' Carte de démonstration Adora, effacée après 7 jours.') }, ...(vrai ? [{ key: 'contact', label: d.shop, value: d.contact }, ...(d.avis ? [{ key: 'avis', label: 'Votre avis', value: d.avis, attributedValue: `<a href="${d.avis}">Laisser un avis sur Google</a>` }] : []), { key: 'adora', label: 'Carte fournie par Adora', value: 'adoracompany.contact@proton.me\n06 17 92 31 87\n' + origin + '/mentions-legales.html' }] : [])],
     },
   };
   const file = new PKPass({ 'pass.json': Buffer.from(JSON.stringify(pass)), ...images(d, st) }, { wwdr: await authority(x509), signerCert: cert, signerKey: key });

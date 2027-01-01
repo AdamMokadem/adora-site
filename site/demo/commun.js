@@ -1,19 +1,25 @@
 // Partagé par la démo, la carte du client (/carte/), l'espace commerçant (/commerce/) et la gestion (/gestion/)
-let API = '/api/demo';
+let API = '/api/demo', ENTETES = {};
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const qr = t => { const q = qrcode(0, 'M'); q.addData(t); q.make(); return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); };
 const stamps = n => n + (n > 1 ? ' tampons' : ' tampon');
 function pass(shop, st, below = '', neuf, H = 144) {
   const n = Math.min(st, shop.goal), bg = esc(shop.bg), a = accent(shop.bg);
-  return `<div class="carte" style="background:${bg};color:${ink(shop.bg)}"><div class="tete">${shop.logo ? `<img class="rond logo-commerce" src="${esc(shop.logo)}" alt="">` : `<span class="rond" style="background:${a}">${dessin(shop.type, bg, a, 0, 0, 24)}</span>`}<b>${esc(shop.shop)}</b><span>Tampons<b>${n}/${shop.goal}</b></span></div>
+  return `<div class="carte" style="background:${bg};color:${esc(shop.fg || ink(shop.bg))}"><div class="tete">${shop.logo ? `<img class="rond logo-commerce" src="${esc(shop.logo)}" alt="">` : `<span class="rond" style="background:${a}">${dessin(shop.type, bg, a, 0, 0, 24)}</span>`}<b>${esc(shop.shop)}</b><span>Tampons<b>${n}/${shop.goal}</b></span></div>
   <div class="bande" role="img" aria-label="${stamps(n)} sur ${shop.goal}">${bande(shop, n, 375, H, neuf)}</div>
   <p>${st >= shop.goal ? 'À retirer en caisse' : 'Au bout de ' + stamps(shop.goal)}<b>${esc(shop.gift)}</b></p>${below}</div>`;
 }
+// Couleurs prêtes à l'emploi, plus une au choix. Le champ `bg` garde la valeur.
+const COULEURS = { '#123b46': 'Pétrole', '#0f5c4a': 'Vert', '#1f3a8a': 'Bleu', '#5b2a6e': 'Violet', '#7a1f2b': 'Bordeaux', '#d8492f': 'Rouge orangé', '#f2b632': 'Jaune', '#f3dfd2': 'Crème', '#1c1c1e': 'Noir' };
+const nuancier = bg => `<fieldset class="nuances"><legend>Couleur</legend>${Object.entries(COULEURS).map(([c, n]) => `<button type="button" data-bg="${c}" aria-label="${n}" aria-pressed="${c === bg}" style="background:${c}"></button>`).join('')}<label>Autre<input type="color" name="bg" value="${esc(bg)}"></label></fieldset>`;
+const activites = type => `<fieldset class="types"><legend>Activité</legend>${Object.keys(ICONS).map(t => `<label><input type="radio" name="type" value="${t}"${t === type ? ' checked' : ''}>${dessin(t, 'currentColor', '#0b2a34', 0, 0, 24)}<span>${t[0].toUpperCase() + t.slice(1)}</span></label>`).join('')}</fieldset>`;
+document.addEventListener('click', e => { const b = e.target.closest('[data-bg]'); if (b) { const i = b.form.elements.bg; i.value = b.dataset.bg; i.dispatchEvent(new Event('input', { bubbles: true })); } });
+document.addEventListener('input', e => { if (e.target.name === 'bg') e.target.form.querySelectorAll('[data-bg]').forEach(b => b.setAttribute('aria-pressed', b.dataset.bg === e.target.value)); });
 async function api(body, get, key, url = API) {
   let r, d;
   try {
-    r = await fetch(url + (get ? '?' + new URLSearchParams(get) : ''), get ? { headers: key ? { 'x-cle': key } : {} } : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    r = await fetch(url + (get ? '?' + new URLSearchParams(get) : ''), get ? { headers: { ...ENTETES, ...(key && { 'x-cle': key }) } } : { method: 'POST', headers: { ...ENTETES, 'content-type': 'application/json' }, body: JSON.stringify(body) });
     d = await r.json();
   } catch { throw Object.assign(new Error('Pas de connexion. Vérifiez le réseau puis réessayez.'), { status: 0 }); }
   if (!r.ok) throw Object.assign(new Error(d.error || 'Le service ne répond pas. Réessayez.'), { status: r.status });

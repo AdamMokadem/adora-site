@@ -5,8 +5,10 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { start } from './serveur.mjs';
+import { start, forcer } from './serveur.mjs';
 import { conf, empreinte } from '../netlify/lib/acces.mjs';
+import { boite } from '../netlify/lib/fiches.mjs';
+import relances from '../netlify/functions/relances.mjs';
 
 // Faux certificats et faux serveur de notifications : seul Apple peut fournir les vrais
 const dir = mkdtempSync(join(tmpdir(), 'pass-')), f = n => join(dir, n), ssl = (...a) => execFileSync('openssl', a, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -67,7 +69,8 @@ test('la carte d’un vrai commerce n’expire pas, porte ses coordonnées et su
   const j = async (path, b, headers = {}) => { const r = await real(srv.url + path, { method: 'POST', headers, body: JSON.stringify(b) }); return { cookie: r.headers.get('set-cookie')?.split(';')[0], ...(await r.json()) }; };
   const { id, t } = await j('/api/gestion', { a: 'creer', shop: 'Test' }, { 'x-cle': 'cle' }), { cookie } = await j('/api/acces', { a: 'activer', id, t, email: 'a@b.fr', mdp: 'croissant-beurre' });
   const regle = { a: 'reglages', shop: 'Test', type: 'café', bg: '#112233', goal: 5, gift: 'Un café', contact: '1 rue X' };
-  await j('/api/commerce', regle, { cookie });
+  const adora = { 'x-cle': 'cle', 'x-commerce': id };
+  await j('/api/commerce', regle, adora);
   const { c } = await j('/api/acces', { a: 'rejoindre', id });
   let p = await open(await real(`${srv.url}/api/wallet/carte?id=${id}&c=${c}`));
   assert.equal(p.expirationDate, undefined);
@@ -75,10 +78,19 @@ test('la carte d’un vrai commerce n’expire pas, porte ses coordonnées et su
   const auth = { authorization: 'ApplePass ' + p.authenticationToken }, reg = `${p.webServiceURL}/v1/devices/vrai/registrations/${TYPE}`;
   await real(`${reg}/${p.serialNumber}`, { method: 'POST', headers: auth, body: '{"pushToken":"ef"}' });
   pushes.length = 0;
-  await j('/api/commerce', { ...regle, goal: 8 }, { cookie });
+  await j('/api/commerce', { ...regle, goal: 8 }, adora);
   assert.deepEqual(pushes, [['/3/device/ef', TYPE]]);
   p = await open(await real(`${p.webServiceURL}/v1/passes/${TYPE}/${p.serialNumber}`, { headers: auth }));
   assert.equal(p.storeCard.headerFields[0].value, '0/8');
+  // Le lien d'avis arrive au dos, puis la relance automatique sur l'iPhone
+  await j('/api/commerce', { a: 'fideliser', avis: 'https://g.page/r/x/review', relance: { j: 15, m: 'Revenez nous voir' } }, { cookie });
+  const d = await boite('commerces').get(id, { type: 'json' });
+  d.cards[c].cree -= 16 * 864e5; await forcer(id, d); pushes.length = 0;
+  await relances();
+  assert.deepEqual(pushes, [['/3/device/ef', TYPE]]);
+  p = await open(await real(`${p.webServiceURL}/v1/passes/${TYPE}/${p.serialNumber}`, { headers: auth }));
+  assert.equal(p.storeCard.backFields[0].value, 'Revenez nous voir');
+  assert.match(p.storeCard.backFields.find(f => f.key === 'avis').attributedValue, /^<a href="https:\/\/g\.page\/r\/x\/review">/);
   await j('/api/commerce', { a: 'effacer', c }, { cookie });
   assert.equal((await real(reg)).status, 204);
 });

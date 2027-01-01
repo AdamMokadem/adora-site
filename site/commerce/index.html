@@ -2,33 +2,38 @@
 <html lang="fr"><head><meta charset="utf-8"><title>Adora, espace commerçant</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#04141a"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Adora">
-<link rel="manifest" href="/commerce/app.webmanifest"><link rel="apple-touch-icon" href="/commerce/icone-180.png"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/demo/demo.css"></head><body>
-<main><a class="retour" href="/" aria-label="Adora, retour au site"><svg class="logo" viewBox="0 0 3408 1115" aria-hidden="true"><use href="/logo.svg#mot"/></svg></a><div id="guide"></div><div id="vue"><p>Chargement…</p></div><p class="err" role="alert"></p></main>
-<div class="onglets" hidden><button data-v="caisse">Caisse</button><button data-v="qr">QR code</button><button data-v="message">Message</button><button data-v="reglages">Réglages</button></div>
+<link rel="manifest" href="/commerce/app.webmanifest"><link rel="apple-touch-icon" href="/commerce/icone-180.png"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/app.css"></head><body>
+<main><div class="barre"><a class="retour" href="/" aria-label="Adora, retour au site"><svg class="logo" viewBox="0 0 3408 1115" aria-hidden="true"><use href="/logo.svg#mot"/></svg></a><span id="enseigne"></span></div><p class="suite" id="reseau" role="status"></p><div id="vue"><p>Chargement…</p></div><p class="err" role="alert"></p></main>
+<div class="onglets" hidden><button data-v="caisse">Caisse</button><button data-v="clients">Clients</button><button data-v="qr">QR code</button><button data-v="message">Message</button><button data-v="reglages">Réglages</button></div>
 <script src="/demo/qrcode.js"></script><script src="/demo/jsqr.js"></script><script src="/demo/icones.js"></script><script src="/demo/commun.js"></script>
 <script type="module">
 // /commerce/ : espace du commerçant. /commerce/#<commerce>.<invitation> : première connexion, nouveau mot de passe ou accès d'un employé
 API = '/api/commerce';
+// /commerce/?carte=<commerce> : Adora fait la carte avec la clé de gestion, déjà gardée dans ce navigateur
+const gere = new URLSearchParams(location.search).get('carte');
+if (gere) ENTETES = { 'x-cle': memo.get('gestion') ?? '', 'x-commerce': gere };
 const entree = b => api(b, null, null, '/api/acces');
-let moi, view = 'caisse', cur = null, busy = false, note = '', etape = null;
+let moi, view = 'caisse', page = null, cur = null, busy = false, note = '', fait = false, brouillon = {}, filtre = 'tous', visee = 'tous';
+let scanne = false, retourAuto, veille; // client ouvert par son code, pas par la liste : la caisse repart toute seule après le tampon
 const vue = h => { $('#vue').innerHTML = `<div class="pile">${h}</div>`; };
 const err = m => { $('.err').textContent = m; if (m) $('.err').scrollIntoView({ block: 'center' }); };
 const patron = () => moi.role === 'patron';
 const url = () => `${location.origin}/carte/#${moi.id}`;
 const secret = more => `<div class="secret"><label>Mot de passe<input name="mdp" type="password" autocapitalize="off" autocorrect="off" spellcheck="false" required ${more}></label><button type="button" data-oeil aria-pressed="false" aria-label="Afficher le mot de passe">Afficher</button></div>`;
+const heure = t => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 const quand = t => t ? new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '';
 const pl = (n, mot) => `${n} ${mot}${n > 1 ? 's' : ''}`;
 
 // Envoie un formulaire en bloquant le bouton
 const envoyer = (f, faire) => { f.onsubmit = async e => {
   e.preventDefault(); if (busy) return; busy = true; err('');
-  const b = f.querySelector('.go'); b.disabled = true;
+  const b = f.querySelector('.go'); b.disabled = true; b.setAttribute('aria-busy', 'true');
   try { await faire(Object.fromEntries(new FormData(f))); } catch (x) { err(x.message); }
-  busy = false; b.disabled = false;
+  busy = false; b.disabled = false; b.removeAttribute('aria-busy');
 }; };
 
 function connexion() {
-  moi = undefined; view = 'caisse'; stop(); $('.onglets').hidden = true; $('#guide').innerHTML = '';
+  moi = undefined; view = 'caisse'; page = cur = null; brouillon = {}; stop(); $('.onglets').hidden = true; $('#enseigne').textContent = '';
   vue(`<h1>Espace commerçant</h1><form id="f" class="pile"><label>E-mail<input name="email" type="email" autocomplete="username" required></label>${secret('autocomplete="current-password"')}<button class="go">Se connecter</button></form><p class="petit">Mot de passe oublié, ou pas encore de compte ? <a href="/#contact">Contactez-nous</a>, nous vous envoyons un lien.</p><button class="lien" id="code">Scanner un code d’accès</button>`);
   $('#code').onclick = scannerAcces;
   envoyer($('#f'), async b => { await entree({ a: 'connexion', ...b }); await ouvrir(); });
@@ -60,19 +65,28 @@ async function invite(id, t) {
 async function charger() { moi = await api(null, {}); }
 async function ouvrir() {
   try { await charger(); } catch (e) { if (e.status === 401) return connexion(); vue('<h1>Adora ne répond pas</h1><button class="go" id="re">Réessayer</button>'); $('#re').onclick = () => { err(''); ouvrir(); }; return err(e.message); }
-  if (!moi.shop.goal && !patron()) return vue('<h1>Bientôt prêt</h1><p>Le gérant n’a pas encore créé la carte. Rouvrez cette page plus tard.</p>');
-  if (!moi.shop.goal) view = 'reglages'; else if (!memo.get('guide-' + moi.id)) etape = 0;
+  if (gere) { $('.onglets').hidden = true; return aller('reglages', { page: moi.shop.goal ? null : ETAPES[0] }, true); }
+  if (!moi.shop.goal) return vue('<h1>Bientôt prêt</h1><p>Adora prépare la carte de ce commerce. Rouvrez cette page plus tard.</p>');
   $('.onglets').hidden = !moi.shop.goal;
   document.querySelectorAll('.onglets [data-v=message],.onglets [data-v=reglages]').forEach(b => { b.hidden = !patron(); });
-  $('.onglets').style.gridTemplateColumns = `repeat(${patron() ? 4 : 2},1fr)`;
-  aller(etape === null ? view : guide()[etape].v);
+  $('.onglets').style.gridTemplateColumns = `repeat(${patron() ? 5 : 3},1fr)`;
+  aller('caisse', {}, true);
 }
-function aller(v) { view = v; cur = null; note = ''; render(); scrollTo(0, 0); }
+// Chaque écran est une étape de l'historique : le bouton retour du téléphone ramène au précédent
+function aller(v, { page: p = null, cur: c = null } = {}, remplacer = false) {
+  history[remplacer ? 'replaceState' : 'pushState']({ v, p, c }, ''); montrer(v, p, c);
+}
+function montrer(v, p, c) {
+  view = v; page = p; cur = c; note = ''; visee = 'tous'; fait = scanne = false; render(); scrollTo(0, 0);
+  // Ces écrans doivent être à jour, sans effacer un message commencé. À la caisse, la première carte vient peut-être d'être prise.
+  if (v === 'clients' || v === 'message' || (v === 'caisse' && !Object.keys(moi.cards).length)) charger().then(() => { if (view === v && !busy && !$('#m textarea')?.value && !$('#q')?.value && !$('#envoi')) render(); }, e => { if (e.status === 401) perdu(e); });
+}
+addEventListener('popstate', e => { if (moi && e.state) montrer(e.state.v, e.state.p, e.state.c); });
 function render() {
-  stop(); err(''); montrerGuide();
+  stop(); veille?.then(v => v?.release()); veille = null; clearTimeout(retourAuto); err(''); $('#enseigne').textContent = moi.shop.shop ?? '';
   document.querySelectorAll('.onglets button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === view));
-  if (view === 'caisse') cur && moi.cards[cur] ? client() : scanner(); else ({ qr: partager, message: ecrire, reglages: regler })[view]();
-  if (moi.off) $('#vue').insertAdjacentHTML('afterbegin', '<p class="suite">Ce compte est en pause : les tampons ne peuvent pas être ajoutés. <a href="/#contact">Contactez Adora</a>.</p>');
+  if (view === 'caisse') cur && moi.cards[cur] ? client() : scanner(); else ({ clients, qr: partager, message: ecrire, reglages: regler })[view]();
+  if (moi.off && !gere) $('#vue .pile').insertAdjacentHTML('afterbegin', '<p class="suite">Ce compte est en pause : les tampons ne peuvent pas être ajoutés. <a href="/#contact">Contactez Adora</a>.</p>');
 }
 
 // --- Installation sur l'écran d'accueil
@@ -81,93 +95,135 @@ let proposer; // Chrome fournit sa propre fenêtre d'installation, Safari non
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); proposer = e; });
 async function installer() {
   if (proposer) { const p = proposer; proposer = null; return p.prompt(); }
-  stop();
-  vue(`<h1>Installer Adora</h1>${/iPhone|iPad/.test(navigator.userAgent) ? `<ol class="etapes"><li>Ouvrez cette page dans Safari.</li><li>Touchez le bouton Partager, le carré avec une flèche vers le haut. Il est parfois rangé derrière les trois points.</li><li>Choisissez « Sur l’écran d’accueil », puis « Ajouter ».</li></ol><p>${patron() ? 'À la première ouverture, reconnectez-vous avec votre e-mail et votre mot de passe.' : 'À la première ouverture, demandez un nouveau code d’accès au gérant et touchez « Scanner un code d’accès ».'}</p>` : '<ol class="etapes"><li>Ouvrez cette page dans Chrome.</li><li>Ouvrez le menu, les trois points en haut à droite.</li><li>Choisissez « Ajouter à l’écran d’accueil » ou « Installer l’application ».</li></ol>'}<button class="go" data-v="caisse">Retour à la caisse</button>`);
-  scrollTo(0, 0);
+  aller('reglages', { page: 'installer' });
 }
 
-// --- Guide de la première utilisation, repris dans les réglages
-const guide = () => [
-  { v: 'caisse', t: 'Bienvenue', p: 'En quelques étapes : donner la carte à un client, ajouter un tampon, puis lui écrire. Vous pouvez quitter ce guide et le reprendre quand vous voulez.' },
-  { v: 'qr', t: 'Donner la carte à un client', p: 'Le client vise ce code avec l’appareil photo de son téléphone et touche le lien. Sa carte va dans Apple Wallet ou Google Wallet, sans application. Essayez avec votre propre téléphone ou celui d’un proche.' },
-  { v: 'qr', t: 'L’affiche', p: 'Imprimez l’affiche et posez-la près de la caisse. Le lien, lui, s’envoie par SMS, WhatsApp ou Instagram.' },
-  { v: 'caisse', t: 'Scanner la carte', p: 'À chaque passage, le client ouvre sa carte et vous visez son code ici. La première fois, le téléphone demande l’accès à l’appareil photo : acceptez.' },
-  { v: 'caisse', t: 'Ajouter un tampon', p: 'Une fois la carte scannée, touchez « Ajouter un tampon ». La carte du client se met à jour et son téléphone le prévient. En cas d’erreur, « Retirer un tampon » corrige.' },
-  { v: 'caisse', t: 'Donner la récompense', p: 'Quand la carte est pleine, le bouton devient « Donner la récompense ». Une confirmation est demandée, puis la carte repart de zéro.' },
-  { v: 'caisse', t: 'Un client sans son code', p: 'La liste sous l’appareil photo contient tous vos clients. Cherchez son prénom et ouvrez sa carte.' },
-  ...(patron() ? [
-    { v: 'message', t: 'Écrire à vos clients', p: 'Votre message arrive sur le téléphone de tous ceux qui ont la carte. Gardez-le pour les vraies nouvelles : trop de messages font supprimer la carte.' },
-    { v: 'reglages', t: 'Changer la carte', p: 'Couleur, logo, récompense : tout se modifie ici, et les cartes déjà installées se mettent à jour. Les clients gardent leurs tampons.' },
-    { v: 'reglages', t: 'Vos employés', p: 'Sous « Équipe », créez un accès pour chaque employé. Il ouvre seulement la caisse et le QR code, et vous pouvez le retirer à tout moment.' },
-  ] : []),
-  { v: 'caisse', t: 'Gardez Adora sous la main', p: 'Installez Adora comme une application, avec son icône : touchez « Installer Adora sur ce téléphone », en bas de la caisse.' },
-];
-function montrerGuide() {
-  const g = etape === null ? null : guide(), e = g?.[etape];
-  $('#guide').innerHTML = !e ? '' : `<section class="guide" aria-label="Guide"><p class="petit">Guide, étape ${etape + 1} sur ${g.length}</p><h2 tabindex="-1">${e.t}</h2><p>${e.p}</p><div class="deux">${etape ? '<button data-g="-1">Retour</button>' : '<button data-g="fin">Passer le guide</button>'}<button class="go" data-g="${etape === g.length - 1 ? 'fin' : 1}">${etape === g.length - 1 ? 'Terminer' : 'Suivant'}</button></div>${etape && etape < g.length - 1 ? '<button class="lien" data-g="fin">Quitter le guide</button>' : ''}</section>`;
-}
-function avancer(g) {
-  if (g === 'fin') { etape = null; memo.set('guide-' + moi.id, '1'); return aller('caisse'); }
-  etape += +g; aller(guide()[etape].v); $('#guide h2').focus({ preventScroll: true });
+// --- Premiers pas : la liste se coche toute seule et disparaît une fois finie
+function premiersPas() {
+  const c = Object.values(moi.cards);
+  const pas = [
+    { t: 'Essayez la carte sur votre téléphone', p: 'Scannez votre QR code, comme le fera un client.', ok: c.length, v: 'qr', b: 'Afficher mon QR code' },
+    { t: 'Ajoutez un premier tampon', p: 'Visez le code de cette carte avec l’appareil photo de la caisse.', ok: c.some(x => x.vu) },
+    { t: 'Posez l’affiche près de la caisse', p: 'Vos clients la scannent pour prendre la carte.', ok: memo.get('affiche-' + moi.id), v: 'qr', b: 'Voir l’affiche' },
+    { t: 'Activez la relance automatique', p: 'Un client qui ne vient plus reçoit votre message tout seul.', ok: moi.relance, page: 'relance', b: 'Choisir le message' },
+  ], i = pas.findIndex(x => !x.ok);
+  if (!patron() || i < 0 || memo.get('guide-' + moi.id)) return '';
+  return `<section class="guide" aria-label="Premiers pas"><h2>Premiers pas</h2><ol>${pas.map((x, n) => `<li class="${x.ok ? 'ok' : n === i ? 'ici' : ''}"><b>${x.t}</b>${n === i ? `<br>${x.p}` : x.ok ? '<span class="lecteur"> (fait)</span>' : ''}</li>`).join('')}</ol>${pas[i].b ? `<button class="go" ${pas[i].v ? 'data-v' : 'data-page'}="${pas[i].v ?? pas[i].page}">${pas[i].b}</button>` : ''}<button class="lien" data-masquer>Masquer</button></section>`;
 }
 
 // --- Caisse
 async function scanner() {
-  cur = null; note = '';
-  vue(`<h1>Scannez la carte du client</h1><video playsinline muted></video><p id="aide" role="status">Visez le code affiché sur le téléphone du client.</p><label>Ou cherchez un client<input id="q" type="search" autocomplete="off" placeholder="Prénom"></label><div id="liste"></div>${appli ? '' : '<button class="lien" data-installer>Installer Adora sur ce téléphone</button>'}`);
-  $('#q').oninput = liste; liste();
+  const vide = !Object.keys(moi.cards).length;
+  // Sans aucun client, il n'y a rien à scanner : on ne demande pas encore l'appareil photo
+  if (vide) return vue(`<h1>${patron() ? 'Votre carte est prête' : 'Aucun client pour l’instant'}</h1>${pass(moi.shop, 0, '', undefined, 104)}${premiersPas() || '<p>Faites scanner le QR code à un premier client. Sa carte s’affichera ensuite ici à chaque passage.</p><button class="go" data-v="qr">Afficher le QR code</button>'}`);
+  vue(`<h1>Scannez la carte du client</h1><video playsinline muted></video><p id="aide" role="status">Visez le code affiché sur le téléphone du client.</p><button data-v="clients">Chercher par prénom</button>${premiersPas()}${appli ? '' : '<button class="lien" data-installer>Installer Adora sur ce téléphone</button>'}`);
   let vu = '';
+  const trouve = c => { navigator.vibrate?.(60); aller('caisse', { cur: c }); scanne = true; client(); viser(); };
   const v = $('video'), ok = await filmer(v, t => {
     const [tag, d, c] = t.split(':');
     if (tag !== 'adora' || d !== moi.id) { $('#aide').textContent = 'Ce code n’est pas une carte de ce commerce.'; return; }
-    if (moi.cards[c]) { cur = c; render(); viser(); return true; }
+    if (moi.cards[c]) { trouve(c); return true; }
     // Carte ajoutée depuis le dernier chargement
-    if (vu !== c) { vu = c; charger().then(() => { if (!v.isConnected) return; if (moi.cards[c]) { cur = c; render(); viser(); } else $('#aide').textContent = 'Cette carte a été supprimée.'; }).catch(e => { vu = ''; perdu(e); }); }
+    if (vu !== c) { vu = c; charger().then(() => { if (!v.isConnected) return; if (moi.cards[c]) trouve(c); else $('#aide').textContent = 'Cette carte a été supprimée.'; }).catch(e => { vu = ''; perdu(e); }); }
   });
-  if (!ok) { v.remove(); $('#aide').textContent = 'L’appareil photo n’est pas disponible. Autorisez-le dans le navigateur, ou cherchez le client ci-dessous.'; }
+  if (!ok) { v.remove(); $('#aide').textContent = 'L’appareil photo n’est pas disponible. Autorisez-le dans le navigateur, ou cherchez le client par son prénom.'; }
+  else if (v.isConnected) veille = awake(); // l'écran ne s'éteint pas entre deux clients
 }
-function liste() {
-  const q = $('#q').value.trim().toLowerCase(), tous = Object.entries(moi.cards).filter(([, c]) => c.name.toLowerCase().includes(q)).sort(([, a], [, b]) => (b.vu ?? 0) - (a.vu ?? 0));
-  $('#liste').innerHTML = tous.slice(0, 30).map(([c, x]) => `<div class="client"><span><b>${esc(x.name)}</b><br>${stamps(x.st)}${x.vu ? ', vu le ' + quand(x.vu) : ''}</span><button data-client="${esc(c)}" aria-label="Ouvrir la carte de ${esc(x.name)}">Ouvrir</button></div>`).join('') + (tous.length > 30 ? `<p class="petit">${tous.length - 30} autres. Précisez le prénom.</p>` : '') || `<p>${q ? 'Aucun client de ce nom.' : 'Aucun client pour l’instant. Montrez d’abord le QR code.'}</p>`;
+function client(neuf) {
+  const c = moi.cards[cur], plein = c.st >= moi.shop.goal, dejaVu = !note && c.vu && new Date(c.vu).toDateString() === new Date().toDateString();
+  // Après un tampon, le bouton principal devient « Client suivant » : un toucher de trop n'ajoute rien
+  const [un, deux] = plein ? [['confirmer', 'Donner la récompense'], ['suivant', 'Plus tard, client suivant']] : fait ? [['suivant', 'Client suivant'], ['stamp', 'Ajouter un autre tampon']] : [['stamp', 'Ajouter un tampon'], ['suivant', 'Client suivant']];
+  vue(`<h1>${esc(c.name)}</h1>${pass(moi.shop, c.st, '', neuf)}<p role="status"${note ? ' class="reussi"' : ''}>${note ? esc(note) : dejaVu ? `Déjà passé aujourd’hui à ${heure(c.vu)}.` : ''}</p><button class="go" data-act="${un[0]}">${un[1]}</button><button data-act="${deux[0]}">${deux[1]}</button>${c.st ? '<button class="lien" data-act="retirer">Retirer un tampon</button>' : ''}${patron() && !fait && !scanne ? '<button class="lien" data-act="effacer">Supprimer ce client</button>' : ''}`);
 }
-function client() {
-  const c = moi.cards[cur], full = c.st >= moi.shop.goal;
-  vue(`<h1>${esc(c.name)}</h1>${pass(moi.shop, c.st)}<p role="status">${esc(note)}</p>${full ? '<button class="go" data-act="confirmer">Donner la récompense</button>' : '<button class="go" data-act="stamp">Ajouter un tampon</button>'}<button data-act="suivant">Client suivant</button>${c.st ? '<button class="lien" data-act="retirer">Retirer un tampon</button>' : ''}${patron() ? '<button class="lien" data-act="effacer">Supprimer ce client</button>' : ''}`);
+// Un tampon ajouté après un scan : 5 secondes pour lire, puis l'appareil photo revient. Toucher l'écran ou le clavier arrête le compte.
+function repartir() {
+  const b = $('[data-act=suivant]'); b.classList.add('compte');
+  const arreter = () => { clearTimeout(retourAuto); b.classList.remove('compte'); };
+  retourAuto = setTimeout(() => { if (b.isConnected && !document.hidden && !busy) aller('caisse'); }, 5e3);
+  for (const e of ['pointerdown', 'keydown']) $('#vue').addEventListener(e, arreter, { once: true });
 }
-const demander = (question, non, oui, act) => { vue(`<h1>${esc(moi.cards[cur].name)}</h1>${pass(moi.shop, moi.cards[cur].st)}<p role="status">${question}</p><button data-act="pasencore">${non}</button><button class="go" data-act="${act}">${oui}</button>`); $('[data-act=pasencore]').focus({ preventScroll: true }); };
+const demander = (question, non, oui, act, genre = 'go') => { vue(`<h1>${esc(moi.cards[cur].name)}</h1>${pass(moi.shop, moi.cards[cur].st)}<p role="status">${question}</p><button data-act="pasencore">${non}</button><button class="${genre}" data-act="${act}">${oui}</button>`); $('[data-act=pasencore]').focus({ preventScroll: true }); };
 const viser = () => $('#vue .go, #vue button')?.focus({ preventScroll: true });
 const perdu = e => { if (e.status === 401) connexion(); err(e.message); };
 async function act(body, done) {
   if (busy) return; busy = true; err('');
   document.querySelectorAll('#vue button').forEach(b => { b.disabled = true; });
+  document.querySelector(`#vue [data-act=${body.a === 'effacer' ? 'oublier' : body.n === -1 ? 'retirer' : body.a}]`)?.setAttribute('aria-busy', 'true');
   try {
     const r = await api(body); if (r.card) moi.cards[body.c] = r.card; done(r);
   } catch (e) {
     // Réponse perdue : le tampon est peut-être passé. On relit avant de laisser recommencer.
-    if (!e.status || e.status >= 500) await charger().then(() => { if (view === 'caisse') { note = ''; render(); } }).catch(() => {});
+    if (!e.status || e.status >= 500) await charger().then(() => { if (view === 'caisse') { note = ''; fait = false; render(); } }).catch(() => {});
     perdu(e);
   }
-  document.querySelectorAll('#vue button').forEach(b => { b.disabled = false; });
+  document.querySelectorAll('#vue button').forEach(b => { b.disabled = false; b.removeAttribute('aria-busy'); });
   busy = false;
   if (body.c && moi) viser();
+}
+
+// --- Clients
+function clients() {
+  const n = Object.keys(moi.cards).length;
+  if (!n) return vue('<h1>Vos clients</h1><p>Personne n’a encore votre carte. Faites scanner le QR code à un premier client.</p><button class="go" data-v="qr">Afficher le QR code</button>');
+  vue(`<h1>Vos clients</h1>${patron() ? `<dl class="chiffres"><div><dt>${n > 1 ? 'Clients' : 'Client'}</dt><dd>${n}</dd></div><div><dt>${moi.nouveaux > 1 ? 'Nouveaux' : 'Nouveau'} ce mois</dt><dd>${moi.nouveaux}</dd></div><div><dt>${moi.mois.t > 1 ? 'Tampons' : 'Tampon'} ce mois</dt><dd>${moi.mois.t}</dd></div><div><dt>${moi.mois.r > 1 ? 'Récompenses' : 'Récompense'} ce mois</dt><dd>${moi.mois.r}</dd></div></dl>` : ''}<label>Chercher un client<input id="q" type="search" autocomplete="off" placeholder="Prénom"></label><div class="puces" role="group" aria-label="Afficher"></div><div id="liste"></div>`);
+  $('#q').oninput = liste; liste();
+}
+const sansAccent = t => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+// Mêmes groupes que les messages, plus ceux à qui il manque un ou deux tampons
+const GROUPES = {
+  tous: ['Tous', () => true],
+  prets: ['Récompense prête', c => c.st >= moi.shop.goal],
+  presque: ['Presque finie', c => c.st < moi.shop.goal && c.st > 0 && moi.shop.goal - c.st <= 2],
+  absents: ['Absents 30 jours', c => Date.now() - (c.vu ?? c.cree ?? 0) > 30 * 864e5],
+};
+function liste() {
+  const cartes = Object.values(moi.cards), nb = k => cartes.filter(GROUPES[k][1]).length, goal = moi.shop.goal;
+  if (!nb(filtre)) filtre = 'tous';
+  $('.puces').innerHTML = Object.keys(GROUPES).filter(k => k === 'tous' || nb(k)).map((k, i, l) => (l.length > 1 ? `<button data-filtre="${k}" aria-pressed="${k === filtre}">${GROUPES[k][0]} <b>${nb(k)}</b></button>` : '')).join('');
+  const q = $('#q').value.trim(), nommes = k => Object.entries(moi.cards).filter(([, c]) => GROUPES[k][1](c) && sansAccent(c.name).includes(sansAccent(q))), tous = nommes(filtre).sort(([, a], [, b]) => (b.vu ?? 0) - (a.vu ?? 0));
+  $('#liste').innerHTML = (!q && patron() && CIBLES[filtre] && filtre !== 'tous' ? `<button class="plein" data-ecrire="${filtre}">Écrire à ${nb(filtre) > 1 ? `ces ${nb(filtre)} clients` : 'ce client'}</button>` : '') + (tous.slice(0, 30).map(([c, x]) => `<button class="rang" data-client="${esc(c)}"><span><b>${esc(x.name)}</b><br>${x.vu ? 'Vu le ' + quand(x.vu) : x.cree ? 'Carte prise le ' + quand(x.cree) : 'Pas encore venu'}</span><span class="etat${x.st >= goal ? ' pret' : ''}">${x.st >= goal ? 'Récompense' : `${x.st}/${goal}<i style="--p:${100 * x.st / goal}%"></i>`}</span></button>`).join('') + (tous.length > 30 ? `<p class="petit">${tous.length - 30} autres. Précisez le prénom.</p>` : '') || `<p>Aucun client « ${esc(q)} »${filtre === 'tous' ? '' : ' dans ce groupe'}.</p>${filtre !== 'tous' && nommes('tous').length ? '<button data-filtre="tous">Chercher dans tous les clients</button>' : '<button data-effacer>Effacer la recherche</button>'}`);
 }
 
 // --- QR code
 function partager() {
   const n = Object.keys(moi.cards).length;
-  vue(`<h1>Faites scanner ce code</h1><div class="qr" role="img" aria-label="QR code pour ajouter la carte">${qr(url())}</div><p>Le client ouvre l’appareil photo de son téléphone, vise le code et touche le lien.</p><p>${n ? `${pl(n, 'client')} ${n > 1 ? 'ont' : 'a'} votre carte.` : 'Aucun client pour l’instant.'}</p><button class="go" id="imprimer">Imprimer l’affiche</button><button id="copier">Copier le lien</button><p id="ok" role="status"></p>
-  <div class="affiche" aria-hidden="true"><b>${esc(moi.shop.shop)}</b><p>Votre carte de fidélité dans votre téléphone</p><div>${qr(url())}</div><p>Visez ce code avec l’appareil photo.<br>${esc(moi.shop.gift)} au bout de ${moi.shop.goal} tampons.</p></div>`);
-  $('#imprimer').onclick = () => print();
-  $('#copier').onclick = () => navigator.clipboard.writeText(url()).then(() => { $('#ok').textContent = 'Lien copié.'; }, () => { $('#ok').textContent = url(); });
+  vue(`<h1>Faites scanner ce code</h1><div class="qr" role="img" aria-label="QR code pour ajouter la carte">${qr(url())}</div><p>Le client ouvre l’appareil photo de son téléphone, vise le code et touche le lien.${n ? ` ${pl(n, 'client')} ${n > 1 ? 'ont' : 'a'} déjà votre carte.` : ''}</p><button class="go" id="imprimer">Imprimer l’affiche</button><button id="copier">${navigator.share ? 'Envoyer le lien' : 'Copier le lien'}</button><p id="ok" role="status"></p>
+  <div class="affiche" aria-hidden="true" style="--c:${esc(moi.shop.bg)};--t:${ink(moi.shop.bg)}"><div class="haut"><b>${esc(moi.shop.shop)}</b><p>Votre carte de fidélité, dans votre téléphone</p></div><div class="code">${qr(url())}</div><p class="cadeau"><b>${esc(moi.shop.gift)}</b> au bout de ${moi.shop.goal} tampons${moi.shop.accueil ? `<br>${bienvenue(moi.shop.accueil)}` : ''}</p><ol><li>Ouvrez l’appareil photo</li><li>Visez le code</li><li>Ajoutez la carte</li></ol><p class="pied">Aucune application à installer</p></div>`);
+  $('#imprimer').onclick = () => { memo.set('affiche-' + moi.id, '1'); print(); };
+  $('#copier').onclick = async () => {
+    if (navigator.share) return navigator.share({ title: 'Carte de fidélité ' + moi.shop.shop, url: url() }).catch(() => {});
+    $('#ok').textContent = await navigator.clipboard.writeText(url()).then(() => 'Lien copié.', () => url());
+  };
 }
 
 // --- Message
-function ecrire() {
-  const n = Object.keys(moi.cards).length;
-  if (!n) return vue('<h1>Écrire à vos clients</h1><p>Personne n’a encore votre carte. Faites d’abord scanner le QR code, puis revenez écrire votre message.</p><button class="go" data-v="qr">Afficher le QR code</button>');
-  vue(`<h1>Écrire à vos clients</h1><form id="m" class="pile"><label>Message<textarea name="m" rows="3" maxlength="120" required aria-describedby="reste" placeholder="Ce week-end, toutes les pizzas à 5 €"></textarea></label><p class="petit" id="reste">0 caractère sur 120</p><button class="go">Envoyer à ${pl(n, 'client')}</button></form><p id="ok" role="status"></p><p class="petit">Le message arrive sur les cartes installées dans un Wallet. Sur Android, Google limite à 3 notifications par jour, tampons compris.</p>`);
-  $('#m').oninput = () => { const l = $('#m textarea').value.length; $('#reste').textContent = `${pl(l, 'caractère')} sur 120`; };
-  envoyer($('#m'), async b => { try { const r = await api({ a: 'message', ...b }); $('#m').reset(); $('#reste').textContent = '0 caractère sur 120'; $('#ok').textContent = `Message envoyé à ${pl(r.sent, 'client')}.`; } catch (e) { if (e.status === 401) connexion(); throw e.status ? e : new Error('Connexion perdue : le message est peut-être parti. Vérifiez sur une carte avant de le renvoyer.'); } });
+const CIBLES = { tous: 'Tous vos clients', absents: 'Pas venus depuis 30 jours', prets: 'Récompense à retirer' };
+// Des débuts de message : un cadre vide fait renoncer
+const IDEES = {
+  tous: () => ['Nouveauté cette semaine : ', 'Aujourd’hui seulement : ', 'Nous serons fermés du '],
+  absents: () => ['Cela fait un moment ! Votre carte vous attend, passez nous voir.', 'Vous nous manquez. Cette semaine : '],
+  prets: () => [`Votre récompense vous attend ! ${moi.shop.gift}.`],
+};
+const bulle = m => `<div class="message">${moi.shop.logo ? `<img class="rond" src="${esc(moi.shop.logo)}" alt="">` : `<span class="rond" style="background:${accent(moi.shop.bg)}">${dessin(moi.shop.type, moi.shop.bg, accent(moi.shop.bg), 0, 0, 24)}</span>`}<p><b>${esc(moi.shop.shop)}</b><span>${esc(m)}</span></p></div>`;
+function ecrire(b = { m: '', cible: visee }) {
+  const n = moi.cibles, exemple = moi.shop.type === 'restaurant' ? 'Ce week-end, toutes les pizzas à 5 €' : 'Samedi, −10 % avec votre carte';
+  if (!n.tous) return vue('<h1>Écrire à vos clients</h1><p>Personne n’a encore votre carte. Faites d’abord scanner le QR code, puis revenez écrire votre message.</p><button class="go" data-v="qr">Afficher le QR code</button>');
+  vue(`<h1>Écrire à vos clients</h1><form id="m" class="pile"><fieldset class="choix"><legend>À qui ?</legend>${Object.entries(CIBLES).map(([k, t]) => `<label><input type="radio" name="cible" value="${k}"${k === b.cible ? ' checked' : ''}${n[k] ? '' : ' disabled'}><span>${t}</span><b>${n[k]}</b></label>`).join('')}</fieldset><label>Message<textarea name="m" rows="3" maxlength="120" required aria-describedby="reste" placeholder="${exemple}">${esc(b.m)}</textarea></label><p class="petit" id="reste"></p><div class="puces" role="group" aria-label="Idées de message"></div><div id="bulle"></div><button class="go">Relire avant d’envoyer</button></form>${moi.msgs.length ? `<h2>Derniers messages</h2>${moi.msgs.map(x => `<div class="client"><span><b>${esc(x.m)}</b><br>${quand(x.t)}, ${pl(x.sent, 'client')}</span></div>`).join('')}` : ''}${rang('relance')}<p class="petit">Le message arrive sur les cartes installées dans un Wallet. Gardez-le pour les vraies nouvelles : trop de messages font supprimer la carte. Sur Android, Google limite à 3 notifications par jour, tampons compris.</p>`);
+  const voir = () => { const m = $('#m textarea').value; $('#reste').textContent = `${pl(m.length, 'caractère')} sur 120`; $('#bulle').innerHTML = bulle(m || exemple); };
+  const idees = () => { $('#m .puces').innerHTML = IDEES[$('#m').cible.value]().map(t => `<button type="button" data-idee="${esc(t)}">${esc(t.length > 34 ? t.slice(0, 32).trimEnd() + '…' : t.replace(/[ :]+$/, '…'))}</button>`).join(''); };
+  $('#m').oninput = e => { if (e.target.name === 'cible') { visee = e.target.value; idees(); } voir(); }; idees(); voir();
+  $('#m').onsubmit = e => { e.preventDefault(); const x = Object.fromEntries(new FormData(e.target)); if (x.m.trim()) relire(x); };
+}
+function relire(b) {
+  const n = moi.cibles[b.cible];
+  vue(`<h1>Envoyer ce message ?</h1>${bulle(b.m)}<p>${CIBLES[b.cible]} : ${pl(n, 'client')}. Un message envoyé ne peut pas être repris.</p><button id="modifier">Modifier</button><form id="envoi"><button class="go plein">Envoyer à ${pl(n, 'client')}</button></form>`);
+  scrollTo(0, 0); $('#modifier').focus({ preventScroll: true }); $('#modifier').onclick = () => { err(''); ecrire(b); };
+  envoyer($('#envoi'), async () => {
+    try {
+      const { sent } = await api({ a: 'message', ...b }); await charger().catch(() => {});
+      ecrire(); $('#vue h1').insertAdjacentHTML('afterend', `<p class="reussi" role="status">Message envoyé à ${pl(sent, 'client')}.</p>`);
+    } catch (e) { if (e.status === 401) connexion(); throw e.status ? e : new Error('Connexion perdue : le message est peut-être parti. Vérifiez sur une carte avant de le renvoyer.'); }
+  });
 }
 
 // --- Réglages
@@ -193,6 +249,13 @@ function cadrer({ k, g, t, lw, lh, fond, base }, couleur, taille, dx, dy) {
   o.width = o.height = 160; x.fillStyle = fond ?? couleur; x.fillRect(0, 0, 160, 160); x.imageSmoothingQuality = 'high';
   x.drawImage(k, g, t, lw, lh, 80 - w / 2 + dx * .8, 80 - h / 2 + dy * .8, w, h);
   return o.toDataURL('image/png');
+}
+// Recadre une photo au format de la bande de tampons, au centre
+async function lireBanniere(f) {
+  const im = await createImageBitmap(f).catch(() => { throw new Error('Cette image ne s’ouvre pas. Essayez un JPG ou un PNG.'); }), o = document.createElement('canvas'), w = o.width = 900, h = o.height = 346, e = Math.max(w / im.width, h / im.height);
+  o.getContext('2d').drawImage(im, (w - im.width * e) / 2, (h - im.height * e) / 2, im.width * e, im.height * e);
+  const v = o.toDataURL('image/jpeg', .82);
+  return v.length > 2.5e5 ? o.toDataURL('image/jpeg', .55) : v;
 }
 // Propose les adresses de France pendant la saisie. `choisir` reçoit le lieu, ou null si l'adresse est gardée telle quelle.
 // Rend une fonction qui dit si l'adresse a changé sans être choisie.
@@ -232,38 +295,98 @@ function adresses(champ, liste, choisir) {
   liste.onclick = e => { const l = e.target.closest('li'); if (l) prendre([...liste.children].indexOf(l)); };
   return () => enAttente;
 }
+// Une page par sujet. À la première ouverture, les quatre premières s'enchaînent pour créer la carte.
+const CADEAUX = { boulangerie: 'Une baguette offerte', restaurant: 'Un dessert offert', coiffeur: 'Une coupe offerte', beauté: 'Un soin offert', fleuriste: 'Un bouquet offert', boutique: '10 € de remise' };
+// Le contact est gardé en un seul texte : l'adresse, puis le téléphone
+const contact = () => (moi.contact ?? '').match(/^(.*?)[\s,]*((?:\+|0)[\d .]{8,})?$/s).slice(1);
+const PAGES = {
+  nom: { t: 'Nom et activité', neuf: 'Votre commerce', vu: s => `${s.shop}, ${s.type === 'autre' ? 'autre activité' : s.type}`, html: s => `<label>Nom du commerce<input name="shop" maxlength="28" required value="${esc(s.shop)}"></label>${activites(s.type)}` },
+  style: { t: 'Couleur et logo', neuf: 'Vos couleurs', vu: s => (s.logo ? 'Avec votre logo' : 'Sans logo'), html: s => `${nuancier(s.bg)}<div class="pile"><label class="fichier">${s.logo ? 'Changer le logo' : 'Ajouter votre logo'}<input id="logo" type="file" accept="image/*"></label><div id="cadre" class="pile" hidden><img alt="Logo dans le rond de la carte"><label>Taille<input type="range" id="taille" min="40" max="300" value="100"></label><label>Gauche ou droite<input type="range" id="dx" min="-100" max="100" value="0"></label><label>Haut ou bas<input type="range" id="dy" min="-100" max="100" value="0"></label></div><button type="button" class="lien" id="sanslogo">Retirer le logo</button><label class="fichier">${s.banniere ? 'Changer la bannière' : 'Ajouter une bannière'}<input id="banniere" type="file" accept="image/*"></label><p class="petit">Une photo derrière les tampons, recadrée au centre. Une image large convient mieux.</p><button type="button" class="lien" id="sansbanniere">Retirer la bannière</button><div class="deux"><label>Couleur du texte<input type="color" name="fg" value="${esc(s.fg || ink(s.bg))}"></label><label>Texte automatique<input type="checkbox" name="fgauto"${s.fg ? '' : ' checked'}></label></div><p class="petit">Le logo est facultatif. Sans lui, la carte montre le dessin de votre activité.</p></div>` },
+  cadeau: { t: 'Récompense', neuf: 'La récompense', vu: s => `${s.gift}, au bout de ${s.goal} tampons`, html: s => `<label>Ce que le client gagne<input name="gift" maxlength="40" value="${esc(s.gift)}" placeholder="${CADEAUX[s.type] ?? 'Un café offert'}" required></label><div class="pas"><label>Nombre de tampons<input name="goal" type="number" min="2" max="20" value="${s.goal}" inputmode="numeric" required></label><button type="button" data-pas="-1" aria-label="Un tampon de moins">−</button><button type="button" data-pas="1" aria-label="Un tampon de plus">+</button></div>` },
+  adresse: { t: 'Adresse et téléphone', neuf: 'Où vous trouver', vu: () => contact()[0], html: () => `<div class="adresse"><label>Adresse du commerce<input name="adresse" maxlength="95" autocomplete="off" required role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="lieux" aria-describedby="position" placeholder="12 rue des Halles" value="${esc(contact()[0])}"></label><ul id="lieux" role="listbox" aria-label="Adresses proposées" hidden></ul></div><p class="petit" id="position" role="status">${moi.lieu ? 'La carte se propose sur l’écran verrouillé des iPhone près de cette adresse.' : 'Écrivez l’adresse, puis choisissez-la dans la liste. La carte se proposera sur l’écran verrouillé des iPhone à proximité.'}</p><label>Message à proximité<input name="proche" maxlength="80" placeholder="Vous êtes tout près, passez nous voir !" value="${esc(moi.shop.proche)}"></label><label>Téléphone du commerce<input name="tel" type="tel" maxlength="20" autocomplete="tel" required aria-describedby="dos" value="${esc(contact()[1])}"></label><p class="petit" id="dos">L’adresse et le téléphone s’affichent au dos de la carte.</p>` },
+};
+const ETAPES = Object.keys(PAGES);
+// Trois réglages facultatifs, enregistrés chacun de son côté. `lire` rend ce qui part au serveur.
+const bienvenue = n => `${stamps(n)} ${n > 1 ? 'offerts' : 'offert'} pour commencer`;
+const FIDELITE = {
+  relance: {
+    t: 'Relance automatique', vu: () => (moi.relance ? `Après ${moi.relance.j} jours sans visite` : 'Désactivée'), dit: () => (!moi.relance ? 'Relance désactivée.' : moi.demain ? `Relance activée. ${pl(moi.demain, 'client')} ${moi.demain > 1 ? 'recevront' : 'recevra'} ce message au prochain envoi.` : 'Relance activée. Personne n’est à relancer pour l’instant.'),
+    html: () => `<p>Un client qui ne vient plus reçoit votre message, le matin. Une seule fois : il faut qu’il revienne pour pouvoir être relancé.</p>${moi.mois.l ? `<dl class="chiffres"><div><dt>${moi.mois.l > 1 ? 'Relances' : 'Relance'} ce mois</dt><dd>${moi.mois.l}</dd></div><div><dt>Revenus ensuite ce mois</dt><dd>${moi.mois.v}</dd></div></dl>` : ''}<fieldset class="choix"><legend>Quand ?</legend>${[0, 15, 30, 60].map(j => `<label><input type="radio" name="j" value="${j}"${j === (moi.relance?.j ?? 0) ? ' checked' : ''}><span>${j ? `Après ${j} jours sans visite` : 'Jamais'}</span></label>`).join('')}</fieldset><div id="texte" class="pile"><label>Message<textarea name="m" rows="3" maxlength="120" required>${esc(moi.relance?.m ?? 'Cela fait un moment ! Votre carte vous attend, passez nous voir.')}</textarea></label><div id="bulle"></div></div>`,
+    voir: f => { $('#texte').hidden = f.m.disabled = f.j.value === '0'; $('#bulle').innerHTML = bulle(f.m.value); },
+    lire: f => ({ relance: { j: +f.j.value, m: f.m.value } }),
+  },
+  accueil: {
+    t: 'Tampons de bienvenue', vu: () => (moi.shop.accueil ? bienvenue(moi.shop.accueil) : 'Aucun'), dit: () => 'Enregistré pour les prochains clients. Réimprimez l’affiche pour l’annoncer.',
+    html: () => `<p>Une carte déjà commencée donne envie de la finir. Pour ne pas y perdre, demandez autant de tampons en plus : 10 avec 2 offerts, c’est toujours 8 passages.</p><div id="apercu"></div><fieldset class="choix"><legend>À l’ajout de la carte</legend>${[0, 1, 2, 3].filter(n => n < moi.shop.goal).map(n => `<label><input type="radio" name="n" value="${n}"${n === (moi.shop.accueil ?? 0) ? ' checked' : ''}><span>${n ? `${stamps(n)} ${n > 1 ? 'offerts' : 'offert'}` : 'Aucun tampon offert'}</span></label>`).join('')}</fieldset>`,
+    voir: f => { $('#apercu').innerHTML = pass(moi.shop, +f.n.value, '', undefined, 104); },
+    lire: f => ({ accueil: +f.n.value }),
+  },
+  avis: {
+    t: 'Avis Google', vu: () => (moi.shop.avis ? 'Lien ajouté sur la carte' : 'Ajouter votre lien'), dit: () => (moi.shop.avis ? 'Lien enregistré. Il s’affiche au dos des cartes.' : 'Lien retiré.'),
+    html: () => `<p>Vos clients trouvent le lien au dos de leur carte et peuvent vous laisser un avis.</p><label>Lien d’avis Google<input name="u" type="url" maxlength="400" autocomplete="off" placeholder="https://g.page/r/…" value="${esc(moi.shop.avis)}"></label><p class="petit">Sur un ordinateur, ouvrez votre fiche sur business.google.com, puis « Voir les avis ». Touchez l’icône de partage à côté de « Recevoir plus d’avis », et copiez le lien. Laissez vide pour le retirer.</p><p class="petit">N’offrez rien en échange d’un avis : Google l’interdit.</p>`,
+    lire: f => ({ avis: f.u.value.trim() }),
+  },
+};
+const rang = (p, s) => { const x = PAGES[p] ?? FIDELITE[p]; return `<button class="rang" data-page="${p}"><span><b>${x.t}</b><br>${esc(x.vu(s))}</span></button>`; };
+const carte = () => ({ type: 'boulangerie', bg: '#123b46', goal: 10, gift: '', ...Object.fromEntries(Object.entries(moi.shop).filter(([, v]) => v !== undefined)), ...brouillon });
+const retour = '<button class="lien" data-page="">‹ Réglages</button>';
 function regler() {
-  const s = moi.shop, neuf = !s.goal, d = { type: 'boulangerie', bg: '#123b46', goal: 10, gift: '', ...Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined)) };
-  let logo, lieu, source; // logo et lieu : undefined = inchangé, '' ou null = retiré
-  // Le contact est gardé en un seul texte : l'adresse, puis le téléphone
-  const [, adresse, tel] = (moi.contact ?? '').match(/^(.*?)[\s,]*((?:\+|0)[\d .]{8,})?$/s);
-  vue(`<h1>${neuf ? 'Créez votre carte' : 'Réglages'}</h1>${neuf ? '' : `<p>Ce mois-ci : ${pl(moi.mois.t, 'tampon')} et ${pl(moi.mois.r, 'récompense')}.</p>`}<form id="f" class="pile"><label>Nom du commerce<input name="shop" maxlength="28" required value="${esc(d.shop)}"></label>
-  <div class="deux"><label>Activité<select name="type">${Object.keys(ICONS).map(t => `<option value="${t}"${t === d.type ? ' selected' : ''}>${t[0].toUpperCase() + t.slice(1)}</option>`).join('')}</select></label><label>Couleur<input type="color" name="bg" value="${esc(d.bg)}"></label></div>
-  <label>Logo (facultatif)<input id="logo" type="file" accept="image/*"></label><div id="cadre" class="pile" hidden><img alt="Logo dans le rond de la carte"><label>Taille<input type="range" id="taille" min="40" max="300" value="100"></label><label>Gauche ou droite<input type="range" id="dx" min="-100" max="100" value="0"></label><label>Haut ou bas<input type="range" id="dy" min="-100" max="100" value="0"></label></div><button type="button" class="lien" id="sanslogo">Retirer le logo</button>
-  <div class="deux"><label>Tampons<input name="goal" type="number" min="2" max="20" value="${d.goal}" inputmode="numeric" required></label><label>Récompense<input name="gift" maxlength="40" value="${esc(d.gift)}" placeholder="Un café offert" required></label></div>
-  <div class="adresse"><label>Adresse du commerce<input name="adresse" maxlength="95" autocomplete="off" required role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="lieux" aria-describedby="position" placeholder="12 rue des Halles" value="${esc(adresse)}"></label><ul id="lieux" role="listbox" aria-label="Adresses proposées" hidden></ul></div><p class="petit" id="position" role="status">${moi.lieu ? 'La carte se propose sur l’écran verrouillé des iPhone près de cette adresse.' : 'Écrivez l’adresse, puis choisissez-la dans la liste. La carte se proposera sur l’écran verrouillé des iPhone à proximité.'}</p><label>Téléphone du commerce<input name="tel" type="tel" maxlength="20" autocomplete="tel" required aria-describedby="dos" value="${esc(tel)}"></label><p class="petit" id="dos">L’adresse et le téléphone s’affichent au dos de la carte.</p>
-  <div id="apercu"></div><button class="go bas">${neuf ? 'Créer la carte' : 'Enregistrer'}</button></form><p id="ok" role="status"></p>
-  ${neuf ? '' : `<h2>Équipe</h2><p>Un employé ouvre la caisse et le QR code, rien d’autre.</p>${moi.equipe.map(e => `<div class="client"><b>${esc(e.nom)}</b><button data-retirer="${esc(e.s)}" aria-label="Retirer l’accès de ${esc(e.nom)}">Retirer</button></div>`).join('')}<form id="e" class="pile"><label>Prénom de l’employé<input name="nom" maxlength="30" autocomplete="off" required></label><button class="go">Créer son accès</button></form><div id="acces"></div>
-  <h2>Aide et compte</h2><button id="revoir">Revoir le guide</button>`}<button id="sortir">Se déconnecter</button>`);
-  const f = $('#f'), lire = () => Object.fromEntries(new FormData(f));
-  const dessiner = () => { const b = lire(), l = logo ?? s.logo; $('#sanslogo').hidden = !l; $('#apercu').innerHTML = pass({ ...b, logo: l, goal: Math.min(20, Math.max(2, Math.round(+b.goal) || 10)), shop: b.shop || 'Votre commerce', gift: b.gift || 'Votre récompense' }, 3, '', undefined, 104); };
-  const recadrer = () => { if (source) logo = $('#cadre img').src = cadrer(source, f.bg.value, +$('#taille').value, +$('#dx').value, +$('#dy').value); };
-  f.oninput = e => { if (['taille', 'dx', 'dy', 'bg'].includes(e.target.id || e.target.name)) recadrer(); dessiner(); }; dessiner();
-  $('#logo').onchange = async e => { try { if (e.target.files[0]) { source = await lireLogo(e.target.files[0]); $('#taille').value = 100; $('#dx').value = $('#dy').value = 0; $('#cadre').hidden = false; recadrer(); } err(''); } catch (x) { err(x.message); } e.target.value = ''; dessiner(); };
-  $('#sanslogo').onclick = () => { logo = ''; source = undefined; $('#cadre').hidden = true; dessiner(); };
-  const aChoisir = adresses(f.adresse, $('#lieux'), l => { lieu = l; });
-  envoyer(f, async ({ adresse, tel, ...b }) => {
-    if (aChoisir()) { f.adresse.focus(); throw new Error('Choisissez l’adresse du commerce dans la liste.'); }
-    b.contact = adresse.trim() + '\n' + tel.trim();
-    if (lieu !== undefined) b.lieu = lieu;
-    if (logo !== undefined) b.logo = logo;
-    await api({ a: 'reglages', ...b, goal: +b.goal });
-    if (neuf) return ouvrir();
-    await charger(); render(); $('#ok').textContent = 'Carte enregistrée. Les téléphones des clients se mettent à jour.'; $('#ok').scrollIntoView({ block: 'center' });
-  });
+  // Le commerçant ne change que la récompense : le reste de la carte est fait par Adora
+  if (PAGES[page] && (gere || page === 'cadeau')) return modifier(page);
+  if (FIDELITE[page]) return fideliser(page);
+  if (page === 'equipe') return equipe();
+  if (page === 'installer') return vue(`${patron() ? retour : ''}<h1>Installer Adora</h1>${/iPhone|iPad/.test(navigator.userAgent) ? `<ol class="etapes"><li>Ouvrez cette page dans Safari.</li><li>Touchez le bouton Partager, le carré avec une flèche vers le haut. Il est parfois rangé derrière les trois points.</li><li>Choisissez « Sur l’écran d’accueil », puis « Ajouter ».</li></ol><p>${patron() ? 'À la première ouverture, reconnectez-vous avec votre e-mail et votre mot de passe.' : 'À la première ouverture, demandez un nouveau code d’accès au gérant et touchez « Scanner un code d’accès ».'}</p>` : '<ol class="etapes"><li>Ouvrez cette page dans Chrome.</li><li>Ouvrez le menu, les trois points en haut à droite.</li><li>Choisissez « Ajouter à l’écran d’accueil » ou « Installer l’application ».</li></ol>'}<button class="go" data-v="caisse">Retour à la caisse</button>`);
+  const s = carte();
+  if (gere) return vue(`<h1>La carte de ${esc(s.shop)}</h1>${pass(s, 3, '', undefined, 104)}<div>${ETAPES.map(p => rang(p, s)).join('')}</div><a href="/gestion/">Retour à la gestion</a>`);
+  vue(`<h1>Réglages</h1>${pass(s, 3, '', undefined, 104)}<div><h2>Votre carte</h2>${rang('cadeau', s)}<p class="petit">Pour changer le logo, la couleur, le nom ou l’adresse, <a href="/#contact">contactez Adora</a>.</p></div><div><h2>Faire revenir vos clients</h2>${Object.keys(FIDELITE).map(p => rang(p)).join('')}</div><div><h2>Votre compte</h2><button class="rang" data-page="equipe"><span><b>Équipe</b><br>${esc(moi.equipe.length ? moi.equipe.map(e => e.nom).join(', ') : 'Donner un accès à un employé')}</span></button>${appli ? '' : '<button class="rang" data-installer><span><b>Installer Adora</b><br>L’icône sur votre écran d’accueil</span></button>'}<a class="rang" href="/aide.html#commerce"><span><b>Mode d’emploi</b><br>Et nous contacter</span></a></div><button id="sortir">Se déconnecter</button>`);
   $('#sortir').onclick = async () => { try { await api({ a: 'sortir' }); connexion(); } catch (e) { perdu(e); } };
-  if (neuf) return;
-  $('#revoir').onclick = () => { etape = 0; aller(guide()[0].v); };
+}
+const offerts = n => `<fieldset class="choix trois"><legend>Tampons offerts au départ</legend>${[0, 1, 2].map(k => `<label><input type="radio" name="accueil" value="${k}"${k === n ? ' checked' : ''}><span>${k || 'Aucun'}</span></label>`).join('')}</fieldset><p class="petit" id="passages" role="status"></p>`;
+function modifier(p) {
+  const neuf = !moi.shop.goal, i = ETAPES.indexOf(p), dernier = i === ETAPES.length - 1;
+  if (!neuf) brouillon = {};
+  const s = carte(); let lieu, source, logo, banniere; // logo, bannière et lieu : undefined = inchangé, '' ou null = retiré
+  vue(`${neuf ? `<div class="avance" role="img" aria-label="Étape ${i + 1} sur ${ETAPES.length}">${ETAPES.map((_, n) => `<i${n <= i ? ' class="ok"' : ''}></i>`).join('')}</div>` : retour}<h1>${neuf ? PAGES[p].neuf : PAGES[p].t}</h1>${p === 'adresse' ? '' : '<div id="apercu"></div>'}<form id="f" class="pile">${PAGES[p].html(s)}${neuf && p === 'cadeau' ? offerts(brouillon.accueil ?? 2) : ''}<button class="go">${!neuf ? 'Enregistrer' : dernier ? 'Créer la carte' : 'Continuer'}</button>${neuf && i ? `<button type="button" data-page="${ETAPES[i - 1]}">Retour</button>` : ''}</form>`);
+  const f = $('#f'), lire = () => { const b = Object.fromEntries(new FormData(f)); if (b.goal) b.goal = +b.goal; if (b.accueil) b.accueil = Math.min(+b.accueil, b.goal - 1); if (logo !== undefined) b.logo = logo; if (banniere !== undefined) b.banniere = banniere; if ('fg' in b) { if (b.fgauto) b.fg = ''; delete b.fgauto; } return b; };
+  const dessiner = () => {
+    if (!$('#apercu')) return;
+    const b = { ...s, ...lire() }; $('#apercu').innerHTML = pass({ ...b, goal: Math.min(20, Math.max(2, Math.round(b.goal) || 10)), shop: b.shop || 'Votre commerce', gift: b.gift || 'Votre récompense' }, b.accueil ?? 3, '', undefined, 104);
+    if ($('#passages')) $('#passages').textContent = b.goal >= 2 && b.goal <= 20 ? `Le client gagne après ${pl(b.goal - b.accueil, 'passage')}.${b.accueil ? ' Une carte déjà commencée donne envie de la finir.' : ''}` : '';
+    if ($('#sanslogo')) { $('#sanslogo').hidden = !b.logo; $('#sansbanniere').hidden = !b.banniere; }
+  };
+  const recadrer = () => { if (source) logo = $('#cadre img').src = cadrer(source, f.bg.value, +$('#taille').value, +$('#dx').value, +$('#dy').value); };
+  f.oninput = e => { if (['taille', 'dx', 'dy', 'bg'].includes(e.target.id || e.target.name)) recadrer(); if (e.target.name === 'fg') f.fgauto.checked = false; dessiner(); }; dessiner();
+  if (p === 'style') {
+    $('#logo').onchange = async e => { try { if (e.target.files[0]) { source = await lireLogo(e.target.files[0]); $('#taille').value = 100; $('#dx').value = $('#dy').value = 0; $('#cadre').hidden = false; recadrer(); } err(''); } catch (x) { err(x.message); } e.target.value = ''; dessiner(); };
+    $('#sanslogo').onclick = () => { logo = ''; source = undefined; $('#cadre').hidden = true; dessiner(); };
+    $('#banniere').onchange = async e => { try { if (e.target.files[0]) banniere = await lireBanniere(e.target.files[0]); err(''); } catch (x) { err(x.message); } e.target.value = ''; dessiner(); };
+    $('#sansbanniere').onclick = () => { banniere = ''; dessiner(); };
+  }
+  const aChoisir = p === 'adresse' && adresses(f.adresse, $('#lieux'), l => { lieu = l; });
+  envoyer(f, async () => {
+    if (aChoisir && aChoisir()) { f.adresse.focus(); throw new Error('Choisissez l’adresse du commerce dans la liste.'); }
+    const { adresse, tel, ...b } = lire(); brouillon = { ...brouillon, ...b };
+    if (neuf && !dernier) return aller('reglages', { page: ETAPES[i + 1] });
+    const { shop, type, bg, goal, gift, fg, proche } = carte();
+    await api({ a: 'reglages', shop, type, bg, goal, gift, fg: fg ?? '', proche: proche ?? '', contact: adresse ? adresse.trim() + '\n' + tel.trim() : moi.contact, ...(brouillon.logo !== undefined && { logo: brouillon.logo }), ...(brouillon.banniere !== undefined && { banniere: brouillon.banniere }), ...(lieu !== undefined && { lieu }) });
+    if (neuf && brouillon.accueil) await api({ a: 'fideliser', accueil: brouillon.accueil });
+    brouillon = {};
+    if (neuf) { await ouvrir(); if (gere) $('#vue h1').insertAdjacentHTML('afterend', '<p class="reussi" role="status">Carte créée. Envoyez au commerce son lien d’accès depuis la gestion.</p>'); return; }
+    await charger(); aller('reglages', {}, true);
+    $('#vue h1').insertAdjacentHTML('afterend', '<p class="reussi" role="status">Carte enregistrée. Les téléphones des clients se mettent à jour.</p>');
+  });
+}
+function fideliser(p) {
+  const x = FIDELITE[p];
+  vue(`${retour}<h1>${x.t}</h1><form id="f" class="pile">${x.html()}<button class="go">Enregistrer</button></form>`);
+  const f = $('#f'); f.oninput = () => x.voir?.(f); x.voir?.(f);
+  envoyer(f, async () => {
+    await api({ a: 'fideliser', ...x.lire(f) }); await charger(); aller('reglages', {}, true);
+    $('#vue h1').insertAdjacentHTML('afterend', `<p class="reussi" role="status">${x.dit()}</p>`);
+  });
+}
+function equipe() {
+  vue(`${retour}<h1>Équipe</h1><p>Un employé ouvre la caisse, la liste des clients et le QR code. Il ne peut ni écrire aux clients, ni changer la carte.</p>${moi.equipe.map(e => `<div class="client"><b>${esc(e.nom)}</b><button data-retirer="${esc(e.s)}" aria-label="Retirer l’accès de ${esc(e.nom)}">Retirer</button></div>`).join('')}<form id="e" class="pile"><label>Prénom de l’employé<input name="nom" maxlength="30" autocomplete="off" required></label><button class="go">Créer son accès</button></form><div id="acces"></div>`);
   envoyer($('#e'), async b => {
     const { t } = await api({ a: 'inviter', ...b }), l = `${location.origin}/commerce/#${moi.id}.${t}`;
     $('#e').reset(); $('#acces').innerHTML = `<div class="suite pile"><p>${esc(b.nom)} scanne ce code avec son téléphone. Il sert une seule fois, pendant 24 heures.</p><div class="qr" role="img" aria-label="QR code d’accès pour ${esc(b.nom)}">${qr(l)}</div></div>`;
@@ -275,20 +398,29 @@ document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || b.disabled || busy) return;
   if ('oeil' in b.dataset) { const i = $('[name=mdp]'), clair = i.type === 'password'; i.type = clair ? 'text' : 'password'; b.textContent = clair ? 'Masquer' : 'Afficher'; b.setAttribute('aria-pressed', clair); return; }
   if ('installer' in b.dataset) return installer();
-  const { v, g, client: k, act: a, retirer } = b.dataset, c = cur;
-  if (v) aller(v);
-  if (g) avancer(g);
-  if (k) { cur = k; render(); viser(); }
+  if ('masquer' in b.dataset) { memo.set('guide-' + moi.id, '1'); return render(); }
+  if (b.dataset.filtre) { filtre = b.dataset.filtre; liste(); return $(`[data-filtre=${filtre}]`)?.focus(); }
+  if ('effacer' in b.dataset) { $('#q').value = ''; liste(); return $('#q').focus(); }
+  if (b.dataset.ecrire) { aller('message'); visee = b.dataset.ecrire; return ecrire(); }
+  if (b.dataset.idee) { const m = $('#m textarea'); m.value = b.dataset.idee; m.dispatchEvent(new Event('input', { bubbles: true })); m.focus(); return m.setSelectionRange(m.value.length, m.value.length); }
+  const { v, page: p, pas, client: k, act: a, retirer } = b.dataset, c = cur;
+  if (v) { filtre = 'tous'; aller(v); }
+  if (p !== undefined) aller('reglages', { page: p || null });
+  if (pas) { const i = $('[name=goal]'); i.value = Math.min(20, Math.max(2, (+i.value || 10) + +pas)); i.dispatchEvent(new Event('input', { bubbles: true })); }
+  if (k) { aller('caisse', { cur: k }); viser(); }
   if (retirer) act({ a: 'retirer', s: retirer }, () => { moi.equipe = moi.equipe.filter(x => x.s !== retirer); b.closest('.client').remove(); });
-  if (a === 'suivant') { cur = null; render(); }
+  if (a === 'suivant') aller('caisse');
   if (a === 'confirmer') demander('Avez-vous remis la récompense ? La carte repartira de zéro.', 'Pas encore', 'Oui, récompense donnée', 'redeem');
-  if (a === 'effacer') demander('Supprimer ce client et ses tampons ? C’est définitif.', 'Garder', 'Oui, supprimer', 'oublier');
-  if (a === 'pasencore') { note = ''; client(); viser(); }
-  if (a === 'stamp') act({ a, c }, () => { note = 'Tampon ajouté.'; client(); });
-  if (a === 'retirer') act({ a: 'stamp', c, n: -1 }, () => { note = 'Tampon retiré.'; client(); });
-  if (a === 'redeem') act({ a, c }, () => { note = 'Récompense donnée.'; client(); });
-  if (a === 'oublier') act({ a: 'effacer', c }, () => { delete moi.cards[c]; cur = null; render(); });
+  if (a === 'effacer') demander('Supprimer ce client et ses tampons ? C’est définitif.', 'Garder', 'Oui, supprimer', 'oublier', 'danger');
+  if (a === 'pasencore') { note = ''; fait = false; client(); viser(); }
+  const avant = moi?.cards[c]?.st;
+  if (a === 'stamp') act({ a, c }, () => { note = 'Tampon ajouté.'; fait = true; navigator.vibrate?.(60); client(avant); if (scanne && moi.cards[c].st < moi.shop.goal) repartir(); });
+  if (a === 'retirer') act({ a: 'stamp', c, n: -1 }, () => { note = 'Tampon retiré.'; fait = false; client(); });
+  if (a === 'redeem') act({ a, c }, () => { note = 'Récompense donnée.'; fait = true; client(); });
+  if (a === 'oublier') act({ a: 'effacer', c }, () => { delete moi.cards[c]; aller('clients', {}, true); });
 });
+const reseau = () => { $('#reseau').textContent = navigator.onLine ? '' : 'Pas de connexion. Attendez qu’elle revienne pour ajouter un tampon.'; };
+addEventListener('online', reseau); addEventListener('offline', reseau); reseau();
 // Au retour sur la page, relit la fiche sauf si un formulaire est en cours
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return stop();
