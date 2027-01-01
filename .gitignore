@@ -3,3 +3,6 @@ node_modules
 *.key
 *.p12
 *.cer
+
+# Copies de conversations faites par une extension de Claude
+.claude-flow/
