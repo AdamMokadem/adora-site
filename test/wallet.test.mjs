@@ -94,6 +94,15 @@ test('la carte d’un vrai commerce n’expire pas, porte ses coordonnées et su
   await j('/api/commerce', { a: 'effacer', c }, { cookie });
   assert.equal((await real(reg)).status, 204);
 });
+test('la carte Apple à points affiche le solde, le palier visé et le message de proximité', async () => {
+  conf.gestion = empreinte('cle');
+  const j = async (path, b, headers = {}) => (await real(srv.url + path, { method: 'POST', headers, body: JSON.stringify(b) })).json();
+  const { id } = await j('/api/gestion', { a: 'creer', shop: 'Points' }, { 'x-cle': 'cle' });
+  await j('/api/commerce', { a: 'reglages', shop: 'Points', type: 'café', bg: '#112233', mode: 'points', paliers: [{ n: 10, gift: 'Un café' }], fg: '#ff0000', proche: 'Passez !', lieu: { lat: 48, lng: 2 }, contact: '1 rue X' }, { 'x-cle': 'cle', 'x-commerce': id });
+  const { c } = await j('/api/acces', { a: 'rejoindre', id });
+  const p = await open(await real(`${srv.url}/api/wallet/carte?id=${id}&c=${c}`));
+  assert.deepEqual([p.storeCard.headerFields[0].value, p.storeCard.secondaryFields[0].label, p.foregroundColor, p.locations[0].relevantText], ['0', 'À 10 POINTS', 'rgb(255,0,0)', 'Passez !']);
+});
 test('une panne d’Apple ne bloque pas la caisse', async () => {
   const { id, key } = await post({ a: 'create', shop: 'T', type: 'autre', bg: '#ffffff', goal: 20, gift: 'x' }), { c } = await post({ a: 'join', id });
   const p = await open(await real(`${srv.url}/api/wallet/carte?id=${id}&c=${c}`));

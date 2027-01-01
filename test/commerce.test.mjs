@@ -238,6 +238,26 @@ test('la bannière, posée par Adora, arrive sur la carte', async () => {
   await adora(id, { ...carte, banniere: '' });
   assert.equal((await moi(cookie)).shop.banniere, undefined);
 });
+test('carte à points : paliers, points ajoutés, récompense choisie', async () => {
+  const { id, cookie } = await ouvrir(false), points = { ...carte, mode: 'points', paliers: [{ n: 20, gift: 'Une boisson' }, { n: 10, gift: 'Une pizza' }], fg: '#ffffff', proche: 'Passez !' };
+  for (const paliers of [[], [{ n: 0, gift: 'x' }], [{ n: 5, gift: '' }], [{ n: 5, gift: 'a' }, { n: 5, gift: 'b' }]]) assert.equal((await adora(id, { ...points, paliers })).s, 400);
+  assert.equal((await adora(id, { ...points, fg: 'red' })).s, 400);
+  assert.equal((await adora(id, points)).s, 200);
+  const { shop } = await moi(cookie);
+  assert.deepEqual([shop.mode, shop.goal, shop.paliers[0].gift, shop.fg, shop.proche], ['points', 20, 'Une pizza', '#ffffff', 'Passez !']);
+  const { c } = await acces({ a: 'rejoindre', id });
+  for (const n of [undefined, 0, 1.5, 1001, '5']) assert.equal((await moi(cookie, { a: 'stamp', c, n })).s, 400);
+  assert.equal((await moi(cookie, { a: 'stamp', c, n: 14 })).card.st, 14);
+  for (const p of [20, 5, undefined]) assert.equal((await moi(cookie, { a: 'redeem', c, p })).s, 409);
+  assert.equal((await moi(cookie, { a: 'redeem', c, p: 10 })).card.st, 4);
+  assert.equal((await moi(cookie, { a: 'stamp', c, n: -2 })).card.st, 2);
+  // Le gérant change ses récompenses, pas le type de carte
+  assert.equal((await moi(cookie, { a: 'reglages', paliers: [{ n: 30, gift: 'Un menu' }] })).s, 200);
+  assert.deepEqual([(await moi(cookie)).shop.mode, (await moi(cookie)).shop.goal], ['points', 30]);
+  assert.equal((await moi(cookie, { a: 'fideliser', accueil: 1 })).s, 400);
+  assert.equal((await adora(id, carte)).s, 409);
+  assert.equal((await real(`${srv.url}/api/google/image?id=${id}&t=bande&n=8`)).status, 200);
+});
 test('le nettoyage garde les vrais commerces et en fait une copie', async () => {
   const { id } = await ouvrir();
   await getStore('demo-appareils').set('tel/' + id + '.x', '1');

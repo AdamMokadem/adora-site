@@ -5,12 +5,12 @@ import { aRelancer, compter, corps, erreur, json, message, mois, passage, recomp
 import { Refus, cardOf, checkId, estCommerce, read, update } from '../lib/fiches.mjs';
 import * as google from '../lib/google.mjs';
 
-const pub = async (d, id) => ({ shop: d.shop, type: d.type, bg: d.bg, goal: d.goal, gift: d.gift, accueil: d.accueil || undefined, avis: d.avis || undefined, logo: d.logo && `/api/google/image?id=${id}&t=logo&v=${d.v}`, banniere: d.banniere ? `/api/google/image?id=${id}&t=banniere&v=${d.v}` : undefined, wallet: apple.ready(), google: await google.ready() });
+const pub = async (d, id) => ({ shop: d.shop, type: d.type, bg: d.bg, goal: d.goal, gift: d.gift, mode: d.mode, paliers: d.paliers, fg: d.fg, proche: d.proche, accueil: d.accueil || undefined, avis: d.avis || undefined, logo: d.logo && `/api/google/image?id=${id}&t=logo&v=${d.v}`, banniere: d.banniere ? `/api/google/image?id=${id}&t=banniere&v=${d.v}` : undefined, wallet: apple.ready(), google: await google.ready() });
 // Les jetons de notification des iPhone (dev) ne sortent jamais du serveur
 const face = ({ name, st, ev, vu, cree }) => ({ name, st, ev, vu, cree });
 // À qui écrire
 const ABSENT = 30 * 864e5;
-const CIBLES = { tous: () => true, absents: c => Date.now() - passage(c) > ABSENT, prets: (c, d) => c.st >= d.goal };
+const CIBLES = { tous: () => true, absents: c => Date.now() - passage(c) > ABSENT, prets: (c, d) => c.st >= (d.paliers?.[0].n ?? d.goal) };
 const viser = (d, cible) => Object.fromEntries(Object.entries(d.cards).filter(([, c]) => CIBLES[cible](c, d)));
 function image(v) {
   if (!v) return undefined;
@@ -42,8 +42,8 @@ async function situer(v) {
 }
 
 const caisse = {
-  stamp(d, b) { const n = b.n === -1 ? -1 : 1, card = tampon(d, b.c, n); if (n > 0) { if (card.rel > passage(card)) compter(d, 'v'); card.vu = Date.now(); } compter(d, 't', n); return { card, pushed: { [b.c]: card } }; },
-  redeem(d, b) { const card = recompense(d, b.c); compter(d, 'r'); return { card, pushed: { [b.c]: card } }; },
+  stamp(d, b) { let n = b.n === -1 ? -1 : 1; if (d.mode === 'points') { n = b.n; if (!Number.isInteger(n) || !n || Math.abs(n) > 1000) throw new Refus(400, 'Indiquez un nombre de points entre 1 et 1000.'); } const card = tampon(d, b.c, n); if (n > 0) { if (card.rel > passage(card)) compter(d, 'v'); card.vu = Date.now(); } compter(d, 't', n); return { card, pushed: { [b.c]: card } }; },
+  redeem(d, b) { const card = recompense(d, b.c, b.p); compter(d, 'r'); return { card, pushed: { [b.c]: card } }; },
 };
 const patron = {
   message(d, b) {
@@ -59,16 +59,20 @@ const patron = {
   reglages(d, b, adora) {
     // Le gérant ne change que la récompense et le nombre de tampons
     if (!adora) {
-      const { goal, gift } = reglages({ shop: d.shop, type: d.type, bg: d.bg, goal: b.goal, gift: b.gift });
-      Object.assign(d, { goal, gift, v: (d.v ?? 0) + 1 });
+      const { goal, gift, paliers } = reglages({ shop: d.shop, type: d.type, bg: d.bg, mode: d.mode, paliers: b.paliers, goal: b.goal, gift: b.gift });
+      Object.assign(d, { goal, gift, paliers, v: (d.v ?? 0) + 1 });
       if (d.accueil >= d.goal) d.accueil = d.goal - 1;
       for (const card of Object.values(d.cards)) card.up = Date.now();
       return { m: null, pushed: d.cards };
     }
     const { lieu, ...carte } = reglages({ ...b, lieu: b.lieu ?? undefined }), contact = text(b.contact, 120);
     if (!contact) throw new Refus(400, 'Indiquez l’adresse et le téléphone du commerce.');
+    // Les soldes des clients ne se convertissent pas d'un type de carte à l'autre
+    if (d.goal && carte.mode !== d.mode && Object.keys(d.cards).length) throw new Refus(409, 'Des clients ont déjà cette carte : on ne peut plus passer des tampons aux points, ou l’inverse.');
+    if ('fg' in b) { if (b.fg && !/^#[0-9a-f]{6}$/i.test(b.fg)) throw new Refus(400, 'Couleur inconnue.'); d.fg = b.fg || undefined; }
+    if ('proche' in b) d.proche = text(b.proche, 80) || undefined;
     Object.assign(d, carte, { contact, v: (d.v ?? 0) + 1 });
-    if (d.accueil >= d.goal) d.accueil = d.goal - 1;
+    if (d.mode === 'points') d.accueil = 0; else if (d.accueil >= d.goal) d.accueil = d.goal - 1;
     // Absent : inchangé. Vide ou null : retiré.
     if ('logo' in b) d.logo = image(b.logo);
     if ('banniere' in b) d.banniere = banniere(b.banniere);
@@ -85,7 +89,7 @@ const patron = {
       d.relance = j ? { j, m } : null;
     }
     if ('accueil' in b) {
-      if (![0, 1, 2, 3].includes(b.accueil) || b.accueil >= d.goal) throw new Refus(400, 'Offrez moins de tampons que la carte n’en demande.');
+      if (![0, 1, 2, 3].includes(b.accueil) || b.accueil >= d.goal || (b.accueil && d.mode === 'points')) throw new Refus(400, 'Offrez moins de tampons que la carte n’en demande.');
       d.accueil = b.accueil;
     }
     if (!('avis' in b)) return {};

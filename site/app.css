@@ -85,3 +85,7 @@ fieldset{border:0;margin:0;padding:0;min-width:0}legend{font-weight:600;padding:
 .fichier{position:relative;display:flex;align-items:center;justify-content:center;min-height:54px;border-radius:14px;background:var(--verre);box-shadow:var(--bordverre);cursor:pointer}.fichier:focus-within{outline:3px solid var(--menthe);outline-offset:3px}.fichier input{position:absolute;inset:0;opacity:0;cursor:pointer}
 .pas{display:grid;grid-template-columns:minmax(0,1fr) 60px 60px;gap:10px;align-items:end}.pas button{padding:0;font-size:26px;line-height:1}
 .message{width:100%;border-radius:18px;padding:14px 16px}.message .rond{padding:9px}.message img.rond{padding:0}.message span{overflow-wrap:anywhere}
+
+/* Blocs tampons ou points du réglage de la récompense */
+fieldset.bloc{border:0;padding:0;margin:0;min-width:0}
+fieldset.bloc[hidden]{display:none}
