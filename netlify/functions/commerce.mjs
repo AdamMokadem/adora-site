@@ -7,7 +7,7 @@ import * as google from '../lib/google.mjs';
 
 const pub = async (d, id) => ({ shop: d.shop, type: d.type, bg: d.bg, goal: d.goal, gift: d.gift, accueil: d.accueil || undefined, avis: d.avis || undefined, logo: d.logo && `/api/google/image?id=${id}&t=logo&v=${d.v}`, wallet: apple.ready(), google: await google.ready() });
 // Les jetons de notification des iPhone (dev) ne sortent jamais du serveur
-const face = ({ name, st, ev, vu }) => ({ name, st, ev, vu });
+const face = ({ name, st, ev, vu, cree }) => ({ name, st, ev, vu, cree });
 // À qui écrire
 const ABSENT = 30 * 864e5;
 const CIBLES = { tous: () => true, absents: c => Date.now() - passage(c) > ABSENT, prets: (c, d) => c.st >= d.goal };

@@ -10,7 +10,8 @@
 // /commerce/ : espace du commerçant. /commerce/#<commerce>.<invitation> : première connexion, nouveau mot de passe ou accès d'un employé
 API = '/api/commerce';
 const entree = b => api(b, null, null, '/api/acces');
-let moi, view = 'caisse', page = null, cur = null, busy = false, note = '', fait = false, brouillon = {};
+let moi, view = 'caisse', page = null, cur = null, busy = false, note = '', fait = false, brouillon = {}, filtre = 'tous', visee = 'tous';
+let scanne = false, retourAuto; // client ouvert par son code, pas par la liste : la caisse repart toute seule après le tampon
 const vue = h => { $('#vue').innerHTML = `<div class="pile">${h}</div>`; };
 const err = m => { $('.err').textContent = m; if (m) $('.err').scrollIntoView({ block: 'center' }); };
 const patron = () => moi.role === 'patron';
@@ -72,13 +73,13 @@ function aller(v, { page: p = null, cur: c = null } = {}, remplacer = false) {
   history[remplacer ? 'replaceState' : 'pushState']({ v, p, c }, ''); montrer(v, p, c);
 }
 function montrer(v, p, c) {
-  view = v; page = p; cur = c; note = ''; fait = false; render(); scrollTo(0, 0);
+  view = v; page = p; cur = c; note = ''; visee = 'tous'; fait = scanne = false; render(); scrollTo(0, 0);
   // Les chiffres de ces écrans doivent être à jour, sans effacer un message commencé
   if (v === 'clients' || v === 'message') charger().then(() => { if (view === v && !busy && !$('#m textarea')?.value && !$('#q')?.value && !$('#envoi')) render(); }, e => { if (e.status === 401) perdu(e); });
 }
 addEventListener('popstate', e => { if (moi && e.state) montrer(e.state.v, e.state.p, e.state.c); });
 function render() {
-  stop(); err(''); $('#enseigne').textContent = moi.shop.shop ?? '';
+  stop(); clearTimeout(retourAuto); err(''); $('#enseigne').textContent = moi.shop.shop ?? '';
   document.querySelectorAll('.onglets button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === view));
   if (view === 'caisse') cur && moi.cards[cur] ? client() : scanner(); else ({ clients, qr: partager, message: ecrire, reglages: regler })[view]();
   if (moi.off) $('#vue').insertAdjacentHTML('afterbegin', '<p class="suite">Ce compte est en pause : les tampons ne peuvent pas être ajoutés. <a href="/#contact">Contactez Adora</a>.</p>');
@@ -113,7 +114,7 @@ async function scanner() {
   if (vide) return vue(`<h1>${patron() ? 'Votre carte est prête' : 'Aucun client pour l’instant'}</h1>${pass(moi.shop, 0, '', undefined, 104)}${premiersPas() || '<p>Faites scanner le QR code à un premier client. Sa carte s’affichera ensuite ici à chaque passage.</p><button class="go" data-v="qr">Afficher le QR code</button>'}`);
   vue(`<h1>Scannez la carte du client</h1><video playsinline muted></video><p id="aide" role="status">Visez le code affiché sur le téléphone du client.</p><button data-v="clients">Chercher par prénom</button>${premiersPas()}${appli ? '' : '<button class="lien" data-installer>Installer Adora sur ce téléphone</button>'}`);
   let vu = '';
-  const trouve = c => { navigator.vibrate?.(60); aller('caisse', { cur: c }); viser(); };
+  const trouve = c => { navigator.vibrate?.(60); aller('caisse', { cur: c }); scanne = true; client(); viser(); };
   const v = $('video'), ok = await filmer(v, t => {
     const [tag, d, c] = t.split(':');
     if (tag !== 'adora' || d !== moi.id) { $('#aide').textContent = 'Ce code n’est pas une carte de ce commerce.'; return; }
@@ -127,7 +128,14 @@ function client(neuf) {
   const c = moi.cards[cur], plein = c.st >= moi.shop.goal, dejaVu = !note && c.vu && new Date(c.vu).toDateString() === new Date().toDateString();
   // Après un tampon, le bouton principal devient « Client suivant » : un toucher de trop n'ajoute rien
   const [un, deux] = plein ? [['confirmer', 'Donner la récompense'], ['suivant', 'Plus tard, client suivant']] : fait ? [['suivant', 'Client suivant'], ['stamp', 'Ajouter un autre tampon']] : [['stamp', 'Ajouter un tampon'], ['suivant', 'Client suivant']];
-  vue(`<h1>${esc(c.name)}</h1>${pass(moi.shop, c.st, '', neuf)}<p role="status"${note ? ' class="reussi"' : ''}>${note ? esc(note) : dejaVu ? `Déjà passé aujourd’hui à ${heure(c.vu)}.` : ''}</p><button class="go" data-act="${un[0]}">${un[1]}</button><button data-act="${deux[0]}">${deux[1]}</button>${c.st ? '<button class="lien" data-act="retirer">Retirer un tampon</button>' : ''}${patron() && !fait ? '<button class="lien" data-act="effacer">Supprimer ce client</button>' : ''}`);
+  vue(`<h1>${esc(c.name)}</h1>${pass(moi.shop, c.st, '', neuf)}<p role="status"${note ? ' class="reussi"' : ''}>${note ? esc(note) : dejaVu ? `Déjà passé aujourd’hui à ${heure(c.vu)}.` : ''}</p><button class="go" data-act="${un[0]}">${un[1]}</button><button data-act="${deux[0]}">${deux[1]}</button>${c.st ? '<button class="lien" data-act="retirer">Retirer un tampon</button>' : ''}${patron() && !fait && !scanne ? '<button class="lien" data-act="effacer">Supprimer ce client</button>' : ''}`);
+}
+// Un tampon ajouté après un scan : 5 secondes pour lire, puis l'appareil photo revient. Toucher l'écran ou le clavier arrête le compte.
+function repartir() {
+  const b = $('[data-act=suivant]'); b.classList.add('compte');
+  const arreter = () => { clearTimeout(retourAuto); b.classList.remove('compte'); };
+  retourAuto = setTimeout(() => { if (b.isConnected && !document.hidden && !busy) aller('caisse'); }, 5e3);
+  for (const e of ['pointerdown', 'keydown']) $('#vue').addEventListener(e, arreter, { once: true });
 }
 const demander = (question, non, oui, act, genre = 'go') => { vue(`<h1>${esc(moi.cards[cur].name)}</h1>${pass(moi.shop, moi.cards[cur].st)}<p role="status">${question}</p><button data-act="pasencore">${non}</button><button class="${genre}" data-act="${act}">${oui}</button>`); $('[data-act=pasencore]').focus({ preventScroll: true }); };
 const viser = () => $('#vue .go, #vue button')?.focus({ preventScroll: true });
@@ -152,12 +160,22 @@ async function act(body, done) {
 function clients() {
   const n = Object.keys(moi.cards).length;
   if (!n) return vue('<h1>Vos clients</h1><p>Personne n’a encore votre carte. Faites scanner le QR code à un premier client.</p><button class="go" data-v="qr">Afficher le QR code</button>');
-  vue(`<h1>Vos clients</h1>${patron() ? `<dl class="chiffres"><div><dt>${n > 1 ? 'Clients' : 'Client'}</dt><dd>${n}</dd></div><div><dt>${moi.nouveaux > 1 ? 'Nouveaux' : 'Nouveau'} ce mois</dt><dd>${moi.nouveaux}</dd></div><div><dt>${moi.mois.t > 1 ? 'Tampons' : 'Tampon'} ce mois</dt><dd>${moi.mois.t}</dd></div><div><dt>${moi.mois.r > 1 ? 'Récompenses' : 'Récompense'} ce mois</dt><dd>${moi.mois.r}</dd></div></dl>` : ''}<label>Chercher un client<input id="q" type="search" autocomplete="off" placeholder="Prénom"></label><div id="liste"></div>`);
+  vue(`<h1>Vos clients</h1>${patron() ? `<dl class="chiffres"><div><dt>${n > 1 ? 'Clients' : 'Client'}</dt><dd>${n}</dd></div><div><dt>${moi.nouveaux > 1 ? 'Nouveaux' : 'Nouveau'} ce mois</dt><dd>${moi.nouveaux}</dd></div><div><dt>${moi.mois.t > 1 ? 'Tampons' : 'Tampon'} ce mois</dt><dd>${moi.mois.t}</dd></div><div><dt>${moi.mois.r > 1 ? 'Récompenses' : 'Récompense'} ce mois</dt><dd>${moi.mois.r}</dd></div></dl>` : ''}<label>Chercher un client<input id="q" type="search" autocomplete="off" placeholder="Prénom"></label><div class="puces" role="group" aria-label="Afficher"></div><div id="liste"></div>`);
   $('#q').oninput = liste; liste();
 }
+// Mêmes groupes que les messages, plus ceux à qui il manque un ou deux tampons
+const GROUPES = {
+  tous: ['Tous', () => true],
+  prets: ['Récompense prête', c => c.st >= moi.shop.goal],
+  presque: ['Presque finie', c => c.st < moi.shop.goal && c.st > 0 && moi.shop.goal - c.st <= 2],
+  absents: ['Absents 30 jours', c => Date.now() - (c.vu ?? c.cree ?? 0) > 30 * 864e5],
+};
 function liste() {
-  const q = $('#q').value.trim().toLowerCase(), tous = Object.entries(moi.cards).filter(([, c]) => c.name.toLowerCase().includes(q)).sort(([, a], [, b]) => (b.vu ?? 0) - (a.vu ?? 0));
-  $('#liste').innerHTML = tous.slice(0, 30).map(([c, x]) => `<button class="rang" data-client="${esc(c)}"><span><b>${esc(x.name)}</b><br>${x.vu ? 'Vu le ' + quand(x.vu) : 'Pas encore de tampon'}</span><span class="etat${x.st >= moi.shop.goal ? ' pret' : ''}">${x.st >= moi.shop.goal ? 'Récompense' : `${x.st}/${moi.shop.goal}`}</span></button>`).join('') + (tous.length > 30 ? `<p class="petit">${tous.length - 30} autres. Précisez le prénom.</p>` : '') || '<p>Aucun client de ce nom.</p>';
+  const cartes = Object.values(moi.cards), nb = k => cartes.filter(GROUPES[k][1]).length, goal = moi.shop.goal;
+  if (!nb(filtre)) filtre = 'tous';
+  $('.puces').innerHTML = Object.keys(GROUPES).filter(k => k === 'tous' || nb(k)).map((k, i, l) => (l.length > 1 ? `<button data-filtre="${k}" aria-pressed="${k === filtre}">${GROUPES[k][0]} <b>${nb(k)}</b></button>` : '')).join('');
+  const q = $('#q').value.trim().toLowerCase(), tous = Object.entries(moi.cards).filter(([, c]) => GROUPES[filtre][1](c) && c.name.toLowerCase().includes(q)).sort(([, a], [, b]) => (b.vu ?? 0) - (a.vu ?? 0));
+  $('#liste').innerHTML = (patron() && CIBLES[filtre] && filtre !== 'tous' ? `<button class="plein" data-ecrire="${filtre}">Écrire à ${nb(filtre) > 1 ? `ces ${nb(filtre)} clients` : 'ce client'}</button>` : '') + (tous.slice(0, 30).map(([c, x]) => `<button class="rang" data-client="${esc(c)}"><span><b>${esc(x.name)}</b><br>${x.vu ? 'Vu le ' + quand(x.vu) : x.cree ? 'Carte prise le ' + quand(x.cree) : 'Pas encore venu'}</span><span class="etat${x.st >= goal ? ' pret' : ''}">${x.st >= goal ? 'Récompense' : `${x.st}/${goal}<i style="--p:${100 * x.st / goal}%"></i>`}</span></button>`).join('') + (tous.length > 30 ? `<p class="petit">${tous.length - 30} autres. Précisez le prénom.</p>` : '') || '<p>Aucun client de ce nom.</p>');
 }
 
 // --- QR code
@@ -174,13 +192,20 @@ function partager() {
 
 // --- Message
 const CIBLES = { tous: 'Tous vos clients', absents: 'Pas venus depuis 30 jours', prets: 'Récompense à retirer' };
+// Des débuts de message : un cadre vide fait renoncer
+const IDEES = {
+  tous: () => ['Nouveauté cette semaine : ', 'Aujourd’hui seulement : ', 'Nous serons fermés du '],
+  absents: () => ['Cela fait un moment ! Votre carte vous attend, passez nous voir.', 'Vous nous manquez. Cette semaine : '],
+  prets: () => [`Votre récompense vous attend ! ${moi.shop.gift}.`],
+};
 const bulle = m => `<div class="message">${moi.shop.logo ? `<img class="rond" src="${esc(moi.shop.logo)}" alt="">` : `<span class="rond" style="background:${accent(moi.shop.bg)}">${dessin(moi.shop.type, moi.shop.bg, accent(moi.shop.bg), 0, 0, 24)}</span>`}<p><b>${esc(moi.shop.shop)}</b><span>${esc(m)}</span></p></div>`;
-function ecrire(b = { m: '', cible: 'tous' }) {
-  const n = moi.cibles, exemple = 'Ce week-end, toutes les pizzas à 5 €';
+function ecrire(b = { m: '', cible: visee }) {
+  const n = moi.cibles, exemple = moi.shop.type === 'restaurant' ? 'Ce week-end, toutes les pizzas à 5 €' : 'Samedi, −10 % avec votre carte';
   if (!n.tous) return vue('<h1>Écrire à vos clients</h1><p>Personne n’a encore votre carte. Faites d’abord scanner le QR code, puis revenez écrire votre message.</p><button class="go" data-v="qr">Afficher le QR code</button>');
-  vue(`<h1>Écrire à vos clients</h1><form id="m" class="pile"><fieldset class="choix"><legend>À qui ?</legend>${Object.entries(CIBLES).map(([k, t]) => `<label><input type="radio" name="cible" value="${k}"${k === b.cible ? ' checked' : ''}${n[k] ? '' : ' disabled'}><span>${t}</span><b>${n[k]}</b></label>`).join('')}</fieldset><label>Message<textarea name="m" rows="3" maxlength="120" required aria-describedby="reste" placeholder="${exemple}">${esc(b.m)}</textarea></label><p class="petit" id="reste"></p><div id="bulle"></div><button class="go">Relire avant d’envoyer</button></form>${moi.msgs.length ? `<h2>Derniers messages</h2>${moi.msgs.map(x => `<div class="client"><span><b>${esc(x.m)}</b><br>${quand(x.t)}, ${pl(x.sent, 'client')}</span></div>`).join('')}` : ''}${rang('relance')}<p class="petit">Le message arrive sur les cartes installées dans un Wallet. Gardez-le pour les vraies nouvelles : trop de messages font supprimer la carte. Sur Android, Google limite à 3 notifications par jour, tampons compris.</p>`);
+  vue(`<h1>Écrire à vos clients</h1><form id="m" class="pile"><fieldset class="choix"><legend>À qui ?</legend>${Object.entries(CIBLES).map(([k, t]) => `<label><input type="radio" name="cible" value="${k}"${k === b.cible ? ' checked' : ''}${n[k] ? '' : ' disabled'}><span>${t}</span><b>${n[k]}</b></label>`).join('')}</fieldset><label>Message<textarea name="m" rows="3" maxlength="120" required aria-describedby="reste" placeholder="${exemple}">${esc(b.m)}</textarea></label><p class="petit" id="reste"></p><div class="puces" role="group" aria-label="Idées de message"></div><div id="bulle"></div><button class="go">Relire avant d’envoyer</button></form>${moi.msgs.length ? `<h2>Derniers messages</h2>${moi.msgs.map(x => `<div class="client"><span><b>${esc(x.m)}</b><br>${quand(x.t)}, ${pl(x.sent, 'client')}</span></div>`).join('')}` : ''}${rang('relance')}<p class="petit">Le message arrive sur les cartes installées dans un Wallet. Gardez-le pour les vraies nouvelles : trop de messages font supprimer la carte. Sur Android, Google limite à 3 notifications par jour, tampons compris.</p>`);
   const voir = () => { const m = $('#m textarea').value; $('#reste').textContent = `${pl(m.length, 'caractère')} sur 120`; $('#bulle').innerHTML = bulle(m || exemple); };
-  $('#m').oninput = voir; voir();
+  const idees = () => { $('#m .puces').innerHTML = IDEES[$('#m').cible.value]().map(t => `<button type="button" data-idee="${esc(t)}">${esc(t.length > 34 ? t.slice(0, 32).trimEnd() + '…' : t.replace(/[ :]+$/, '…'))}</button>`).join(''); };
+  $('#m').oninput = e => { if (e.target.name === 'cible') { visee = e.target.value; idees(); } voir(); }; idees(); voir();
   $('#m').onsubmit = e => { e.preventDefault(); const x = Object.fromEntries(new FormData(e.target)); if (x.m.trim()) relire(x); };
 }
 function relire(b) {
@@ -301,15 +326,17 @@ function regler() {
   vue(`<h1>Réglages</h1>${pass(s, 3, '', undefined, 104)}<div><h2>Votre carte</h2>${ETAPES.map(p => rang(p, s)).join('')}</div><div><h2>Faire revenir vos clients</h2>${Object.keys(FIDELITE).map(p => rang(p)).join('')}</div><div><h2>Votre compte</h2><button class="rang" data-page="equipe"><span><b>Équipe</b><br>${esc(moi.equipe.length ? moi.equipe.map(e => e.nom).join(', ') : 'Donner un accès à un employé')}</span></button>${appli ? '' : '<button class="rang" data-installer><span><b>Installer Adora</b><br>L’icône sur votre écran d’accueil</span></button>'}<a class="rang" href="/aide.html#commerce"><span><b>Mode d’emploi</b><br>Et nous contacter</span></a></div><button id="sortir">Se déconnecter</button>`);
   $('#sortir').onclick = async () => { try { await api({ a: 'sortir' }); connexion(); } catch (e) { perdu(e); } };
 }
+const offerts = n => `<fieldset class="choix trois"><legend>Tampons offerts au départ</legend>${[0, 1, 2].map(k => `<label><input type="radio" name="accueil" value="${k}"${k === n ? ' checked' : ''}><span>${k || 'Aucun'}</span></label>`).join('')}</fieldset><p class="petit" id="passages" role="status"></p>`;
 function modifier(p) {
   const neuf = !moi.shop.goal, i = ETAPES.indexOf(p), dernier = i === ETAPES.length - 1;
   if (!neuf) brouillon = {};
   const s = carte(); let lieu, source, logo; // logo et lieu : undefined = inchangé, '' ou null = retiré
-  vue(`${neuf ? `<p class="petit">Étape ${i + 1} sur ${ETAPES.length}</p>` : retour}<h1>${neuf ? PAGES[p].neuf : PAGES[p].t}</h1>${p === 'adresse' ? '' : '<div id="apercu"></div>'}<form id="f" class="pile">${PAGES[p].html(s)}<button class="go">${!neuf ? 'Enregistrer' : dernier ? 'Créer la carte' : 'Continuer'}</button>${neuf && i ? `<button type="button" data-page="${ETAPES[i - 1]}">Retour</button>` : ''}</form>`);
-  const f = $('#f'), lire = () => { const b = Object.fromEntries(new FormData(f)); if (b.goal) b.goal = +b.goal; if (logo !== undefined) b.logo = logo; return b; };
+  vue(`${neuf ? `<div class="avance" role="img" aria-label="Étape ${i + 1} sur ${ETAPES.length}">${ETAPES.map((_, n) => `<i${n <= i ? ' class="ok"' : ''}></i>`).join('')}</div>` : retour}<h1>${neuf ? PAGES[p].neuf : PAGES[p].t}</h1>${p === 'adresse' ? '' : '<div id="apercu"></div>'}<form id="f" class="pile">${PAGES[p].html(s)}${neuf && p === 'cadeau' ? offerts(brouillon.accueil ?? 2) : ''}<button class="go">${!neuf ? 'Enregistrer' : dernier ? 'Créer la carte' : 'Continuer'}</button>${neuf && i ? `<button type="button" data-page="${ETAPES[i - 1]}">Retour</button>` : ''}</form>`);
+  const f = $('#f'), lire = () => { const b = Object.fromEntries(new FormData(f)); if (b.goal) b.goal = +b.goal; if (b.accueil) b.accueil = Math.min(+b.accueil, b.goal - 1); if (logo !== undefined) b.logo = logo; return b; };
   const dessiner = () => {
     if (!$('#apercu')) return;
-    const b = { ...s, ...lire() }; $('#apercu').innerHTML = pass({ ...b, goal: Math.min(20, Math.max(2, Math.round(b.goal) || 10)), shop: b.shop || 'Votre commerce', gift: b.gift || 'Votre récompense' }, 3, '', undefined, 104);
+    const b = { ...s, ...lire() }; $('#apercu').innerHTML = pass({ ...b, goal: Math.min(20, Math.max(2, Math.round(b.goal) || 10)), shop: b.shop || 'Votre commerce', gift: b.gift || 'Votre récompense' }, b.accueil ?? 3, '', undefined, 104);
+    if ($('#passages')) $('#passages').textContent = b.goal >= 2 && b.goal <= 20 ? `Le client gagne après ${pl(b.goal - b.accueil, 'passage')}.${b.accueil ? ' Une carte déjà commencée donne envie de la finir.' : ''}` : '';
     if ($('#sanslogo')) $('#sanslogo').hidden = !b.logo;
   };
   const recadrer = () => { if (source) logo = $('#cadre img').src = cadrer(source, f.bg.value, +$('#taille').value, +$('#dx').value, +$('#dy').value); };
@@ -325,6 +352,7 @@ function modifier(p) {
     if (neuf && !dernier) return aller('reglages', { page: ETAPES[i + 1] });
     const { shop, type, bg, goal, gift } = carte();
     await api({ a: 'reglages', shop, type, bg, goal, gift, contact: adresse ? adresse.trim() + '\n' + tel.trim() : moi.contact, ...(brouillon.logo !== undefined && { logo: brouillon.logo }), ...(lieu !== undefined && { lieu }) });
+    if (neuf && brouillon.accueil) await api({ a: 'fideliser', accueil: brouillon.accueil });
     brouillon = {};
     if (neuf) return ouvrir();
     await charger(); aller('reglages', {}, true);
@@ -354,8 +382,11 @@ document.addEventListener('click', e => {
   if ('oeil' in b.dataset) { const i = $('[name=mdp]'), clair = i.type === 'password'; i.type = clair ? 'text' : 'password'; b.textContent = clair ? 'Masquer' : 'Afficher'; b.setAttribute('aria-pressed', clair); return; }
   if ('installer' in b.dataset) return installer();
   if ('masquer' in b.dataset) { memo.set('guide-' + moi.id, '1'); return render(); }
+  if (b.dataset.filtre) { filtre = b.dataset.filtre; liste(); return $(`[data-filtre=${filtre}]`)?.focus(); }
+  if (b.dataset.ecrire) { aller('message'); visee = b.dataset.ecrire; return ecrire(); }
+  if (b.dataset.idee) { const m = $('#m textarea'); m.value = b.dataset.idee; m.dispatchEvent(new Event('input', { bubbles: true })); m.focus(); return m.setSelectionRange(m.value.length, m.value.length); }
   const { v, page: p, pas, client: k, act: a, retirer } = b.dataset, c = cur;
-  if (v) aller(v);
+  if (v) { filtre = 'tous'; aller(v); }
   if (p !== undefined) aller('reglages', { page: p || null });
   if (pas) { const i = $('[name=goal]'); i.value = Math.min(20, Math.max(2, (+i.value || 10) + +pas)); i.dispatchEvent(new Event('input', { bubbles: true })); }
   if (k) { aller('caisse', { cur: k }); viser(); }
@@ -365,7 +396,7 @@ document.addEventListener('click', e => {
   if (a === 'effacer') demander('Supprimer ce client et ses tampons ? C’est définitif.', 'Garder', 'Oui, supprimer', 'oublier', 'danger');
   if (a === 'pasencore') { note = ''; fait = false; client(); viser(); }
   const avant = moi?.cards[c]?.st;
-  if (a === 'stamp') act({ a, c }, () => { note = 'Tampon ajouté.'; fait = true; navigator.vibrate?.(60); client(avant); });
+  if (a === 'stamp') act({ a, c }, () => { note = 'Tampon ajouté.'; fait = true; navigator.vibrate?.(60); client(avant); if (scanne && moi.cards[c].st < moi.shop.goal) repartir(); });
   if (a === 'retirer') act({ a: 'stamp', c, n: -1 }, () => { note = 'Tampon retiré.'; fait = false; client(); });
   if (a === 'redeem') act({ a, c }, () => { note = 'Récompense donnée.'; fait = true; client(); });
   if (a === 'oublier') act({ a: 'effacer', c }, () => { delete moi.cards[c]; aller('clients', {}, true); });
