@@ -10,6 +10,12 @@ function pass(shop, st, below = '', neuf, H = 144) {
   <div class="bande" role="img" aria-label="${stamps(n)} sur ${shop.goal}">${bande(shop, n, 375, H, neuf)}</div>
   <p>${st >= shop.goal ? 'À retirer en caisse' : 'Au bout de ' + stamps(shop.goal)}<b>${esc(shop.gift)}</b></p>${below}</div>`;
 }
+// Couleurs prêtes à l'emploi, plus une au choix. Le champ `bg` garde la valeur.
+const COULEURS = { '#123b46': 'Pétrole', '#0f5c4a': 'Vert', '#1f3a8a': 'Bleu', '#5b2a6e': 'Violet', '#7a1f2b': 'Bordeaux', '#d8492f': 'Rouge orangé', '#f2b632': 'Jaune', '#f3dfd2': 'Crème', '#1c1c1e': 'Noir' };
+const nuancier = bg => `<fieldset class="nuances"><legend>Couleur</legend>${Object.entries(COULEURS).map(([c, n]) => `<button type="button" data-bg="${c}" aria-label="${n}" aria-pressed="${c === bg}" style="background:${c}"></button>`).join('')}<label>Autre<input type="color" name="bg" value="${esc(bg)}"></label></fieldset>`;
+const activites = type => `<fieldset class="types"><legend>Activité</legend>${Object.keys(ICONS).map(t => `<label><input type="radio" name="type" value="${t}"${t === type ? ' checked' : ''}>${dessin(t, 'currentColor', '#0b2a34', 0, 0, 24)}<span>${t[0].toUpperCase() + t.slice(1)}</span></label>`).join('')}</fieldset>`;
+document.addEventListener('click', e => { const b = e.target.closest('[data-bg]'); if (b) { const i = b.form.elements.bg; i.value = b.dataset.bg; i.dispatchEvent(new Event('input', { bubbles: true })); } });
+document.addEventListener('input', e => { if (e.target.name === 'bg') e.target.form.querySelectorAll('[data-bg]').forEach(b => b.setAttribute('aria-pressed', b.dataset.bg === e.target.value)); });
 async function api(body, get, key, url = API) {
   let r, d;
   try {

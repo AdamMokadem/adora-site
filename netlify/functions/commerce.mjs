@@ -1,19 +1,28 @@
 // Espace d'un vrai commerce : caisse, clients, messages, récompense et équipe. La carte elle-même est faite par Adora. Et la carte vue par le client.
 import { biscuit, droit, estGestion, inviter, qui } from '../lib/acces.mjs';
 import * as apple from '../lib/apple.mjs';
-import { corps, erreur, json, message, recompense, reglages, tampon, text } from '../lib/caisse.mjs';
+import { aRelancer, compter, corps, erreur, json, message, mois, passage, recompense, reglages, tampon, text } from '../lib/caisse.mjs';
 import { Refus, cardOf, checkId, estCommerce, read, update } from '../lib/fiches.mjs';
 import * as google from '../lib/google.mjs';
 
-const pub = async (d, id) => ({ shop: d.shop, type: d.type, bg: d.bg, goal: d.goal, gift: d.gift, logo: d.logo && `/api/google/image?id=${id}&t=logo&v=${d.v}`, wallet: apple.ready(), google: await google.ready() });
+const pub = async (d, id) => ({ shop: d.shop, type: d.type, bg: d.bg, goal: d.goal, gift: d.gift, accueil: d.accueil || undefined, avis: d.avis || undefined, logo: d.logo && `/api/google/image?id=${id}&t=logo&v=${d.v}`, wallet: apple.ready(), google: await google.ready() });
 // Les jetons de notification des iPhone (dev) ne sortent jamais du serveur
-const face = ({ name, st, ev, vu }) => ({ name, st, ev, vu });
-const mois = () => new Date().toLocaleDateString('sv', { timeZone: 'Europe/Paris' }).slice(0, 7);
-const compter = (d, quoi, n = 1) => { const m = (d.mois ??= {})[mois()] ??= { t: 0, r: 0 }; m[quoi] = Math.max(0, m[quoi] + n); };
+const face = ({ name, st, ev, vu, cree }) => ({ name, st, ev, vu, cree });
+// À qui écrire
+const ABSENT = 30 * 864e5;
+const CIBLES = { tous: () => true, absents: c => Date.now() - passage(c) > ABSENT, prets: (c, d) => c.st >= d.goal };
+const viser = (d, cible) => Object.fromEntries(Object.entries(d.cards).filter(([, c]) => CIBLES[cible](c, d)));
 function image(v) {
   if (!v) return undefined;
   if (typeof v !== 'string' || v.length > 1.2e5 || !/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(v)) throw new Refus(400, 'Ce logo ne convient pas. Essayez une autre image.');
   return v;
+}
+// Seulement une adresse de Google : le lien s'affiche sur la carte des clients
+function lienAvis(v) {
+  if (!v) return null;
+  const u = URL.canParse(v) && new URL(v);
+  if (!u || u.protocol !== 'https:' || u.href.length > 400 || !/^(g\.page|goo\.gl|maps\.app\.goo\.gl|((www|maps|search)\.)?google\.(com|fr))$/.test(u.hostname)) throw new Refus(400, 'Ce lien n’est pas un lien Google. Collez celui de votre fiche, il commence souvent par https://g.page.');
+  return u.href;
 }
 
 // Adresses de France qui commencent comme la saisie, les plus proches de Paris d'abord (service public de l'IGN, sans clé)
@@ -27,25 +36,53 @@ async function situer(v) {
 }
 
 const caisse = {
-  stamp(d, b) { const n = b.n === -1 ? -1 : 1, card = tampon(d, b.c, n); if (n > 0) card.vu = Date.now(); compter(d, 't', n); return { card, pushed: { [b.c]: card } }; },
+  stamp(d, b) { const n = b.n === -1 ? -1 : 1, card = tampon(d, b.c, n); if (n > 0) { if (card.rel > passage(card)) compter(d, 'v'); card.vu = Date.now(); } compter(d, 't', n); return { card, pushed: { [b.c]: card } }; },
   redeem(d, b) { const card = recompense(d, b.c); compter(d, 'r'); return { card, pushed: { [b.c]: card } }; },
 };
 const patron = {
-  message(d, b) { return { m: message(d, b.m), sent: Object.keys(d.cards).length, pushed: d.cards }; },
+  message(d, b) {
+    const cible = b.cible ?? 'tous';
+    if (!Object.hasOwn(CIBLES, cible)) throw new Refus(400, 'Demande incomprise.');
+    const pushed = viser(d, cible), sent = Object.keys(pushed).length;
+    if (!sent) throw new Refus(409, 'Aucun client ne correspond pour l’instant.');
+    const m = message(d, b.m, Object.values(pushed));
+    d.msgs = [{ m, cible, sent, t: Date.now() }, ...(d.msgs ?? [])].slice(0, 5);
+    // `m` part sur la classe Google, donc à tous : un message ciblé passe par chaque carte
+    return { m: cible === 'tous' ? m : undefined, sent, pushed };
+  },
   reglages(d, b, adora) {
     // Le gérant ne change que la récompense et le nombre de tampons
     if (!adora) {
       const { goal, gift } = reglages({ shop: d.shop, type: d.type, bg: d.bg, goal: b.goal, gift: b.gift });
       Object.assign(d, { goal, gift, v: (d.v ?? 0) + 1 });
+      if (d.accueil >= d.goal) d.accueil = d.goal - 1;
       for (const card of Object.values(d.cards)) card.up = Date.now();
       return { m: null, pushed: d.cards };
     }
     const { lieu, ...carte } = reglages({ ...b, lieu: b.lieu ?? undefined }), contact = text(b.contact, 120);
     if (!contact) throw new Refus(400, 'Indiquez l’adresse et le téléphone du commerce.');
     Object.assign(d, carte, { contact, v: (d.v ?? 0) + 1 });
+    if (d.accueil >= d.goal) d.accueil = d.goal - 1;
     // Absent : inchangé. Vide ou null : retiré.
     if ('logo' in b) d.logo = image(b.logo);
     if ('lieu' in b) d.lieu = lieu;
+    for (const card of Object.values(d.cards)) card.up = Date.now();
+    return { m: null, pushed: d.cards };
+  },
+  // Relance automatique, tampons de bienvenue, avis Google. Absent : inchangé.
+  fideliser(d, b) {
+    if ('relance' in b) {
+      const j = Number(b.relance?.j), m = text(b.relance?.m, 120);
+      if (![0, 15, 30, 60].includes(j)) throw new Refus(400, 'Choisissez un délai.');
+      if (j && !m) throw new Refus(400, 'Écrivez un message.');
+      d.relance = j ? { j, m } : null;
+    }
+    if ('accueil' in b) {
+      if (![0, 1, 2, 3].includes(b.accueil) || b.accueil >= d.goal) throw new Refus(400, 'Offrez moins de tampons que la carte n’en demande.');
+      d.accueil = b.accueil;
+    }
+    if (!('avis' in b)) return {};
+    d.avis = lienAvis(b.avis);
     for (const card of Object.values(d.cards)) card.up = Date.now();
     return { m: null, pushed: d.cards };
   },
@@ -74,10 +111,13 @@ export default async req => {
     if (adora && !estCommerce(id)) throw new Refus(404, 'Commerce inconnu.');
     if (req.method === 'GET') return json({
       id, role, off: d.off, shop: await pub(d, id), cards: adora ? {} : Object.fromEntries(Object.entries(d.cards).map(([c, card]) => [c, face(card)])),
-      ...(role !== 'caisse' && { contact: d.contact, lieu: !!d.lieu, mois: d.mois?.[mois()] ?? { t: 0, r: 0 }, equipe: adora ? [] : Object.entries(d.ses ?? {}).filter(([, s]) => s.r === 'caisse').map(([s, { nom }]) => ({ s, nom })) }),
+      ...(role !== 'caisse' && { contact: d.contact, lieu: !!d.lieu, mois: { t: 0, r: 0, l: 0, v: 0, ...d.mois?.[mois()] }, relance: d.relance ?? null, demain: aRelancer(d).length, nouveaux: Object.values(d.cards).filter(c => c.cree && mois(c.cree) === mois()).length, msgs: d.msgs ?? [],
+        cibles: Object.fromEntries(Object.keys(CIBLES).map(k => [k, Object.keys(viser(d, k)).length])),
+         equipe: adora ? [] : Object.entries(d.ses ?? {}).filter(([, s]) => s.r === 'caisse').map(([s, { nom }]) => ({ s, nom })) }),
     });
     const b = await corps(req, actions);
-    if (adora && !['reglages', 'situer'].includes(b.a)) throw new Refus(403, 'Réservé au commerce.');
+    // Les tampons offerts se choisissent aussi à la création de la carte
+    if (adora && !['reglages', 'situer'].includes(b.a) && !(b.a === 'fideliser' && Object.keys(b).join() === 'a,accueil')) throw new Refus(403, 'Réservé au commerce.');
     if (b.a === 'sortir') { await update(id, x => { delete x.ses?.[cle]; }); return json({}, 200, biscuit('', 0)); }
     if (b.a === 'situer') {
       if (!adora) throw new Refus(403, 'Réservé à Adora.');
