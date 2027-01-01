@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { start } from './serveur.mjs';
 import { conf, empreinte } from '../netlify/lib/acces.mjs';
+import { boite } from '../netlify/lib/fiches.mjs';
+import relances from '../netlify/functions/relances.mjs';
 
 // Faux certificats et faux serveur de notifications : seul Apple peut fournir les vrais
 const dir = mkdtempSync(join(tmpdir(), 'pass-')), f = n => join(dir, n), ssl = (...a) => execFileSync('openssl', a, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -79,6 +81,15 @@ test('la carte d’un vrai commerce n’expire pas, porte ses coordonnées et su
   assert.deepEqual(pushes, [['/3/device/ef', TYPE]]);
   p = await open(await real(`${p.webServiceURL}/v1/passes/${TYPE}/${p.serialNumber}`, { headers: auth }));
   assert.equal(p.storeCard.headerFields[0].value, '0/8');
+  // Le lien d'avis arrive au dos, puis la relance automatique sur l'iPhone
+  await j('/api/commerce', { a: 'fideliser', avis: 'https://g.page/r/x/review', relance: { j: 15, m: 'Revenez nous voir' } }, { cookie });
+  const d = await boite('commerces').get(id, { type: 'json' });
+  d.cards[c].cree -= 16 * 864e5; await boite('commerces').setJSON(id, d); pushes.length = 0;
+  await relances();
+  assert.deepEqual(pushes, [['/3/device/ef', TYPE]]);
+  p = await open(await real(`${p.webServiceURL}/v1/passes/${TYPE}/${p.serialNumber}`, { headers: auth }));
+  assert.equal(p.storeCard.backFields[0].value, 'Revenez nous voir');
+  assert.match(p.storeCard.backFields.find(f => f.key === 'avis').attributedValue, /^<a href="https:\/\/g\.page\/r\/x\/review">/);
   await j('/api/commerce', { a: 'effacer', c }, { cookie });
   assert.equal((await real(reg)).status, 204);
 });
