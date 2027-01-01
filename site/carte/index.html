@@ -39,13 +39,15 @@ async function load() {
   try {
     const asked = c, d = await api(null, c ? { id, c } : { id });
     if (asked !== c) return '';
-    const first = !shop || (c && !card), before = card; shop = d.shop; card = d.card; err('');
+    const first = !shop || (c && !card), before = card, change = JSON.stringify(d.shop) !== JSON.stringify(shop); shop = d.shop; card = d.card; err('');
     if (c) history.replaceState(null, '', '#' + id + '.' + c);
-    if (first) show(); else if (card && (card.st !== before?.st)) show(before?.st);
+    if (first) show(); else if (card && (change || card.st !== before?.st)) show(before?.st);
     if (before && card.ev?.i !== before.ev?.i) notify(card.ev.m);
     return JSON.stringify(card ?? '');
-  } catch (e) { err(e.message); if (!shop && e.status === 404 && c) { memo.set('carte-' + id, ''); }
-    if (!shop && e.status) $('#vue').innerHTML = '<div style="display:grid;gap:20px"><h1>Carte introuvable</h1>' + (vrai ? '<p>Demandez au commerce de vous montrer son QR code, puis scannez-le.</p>' : '<p>Les cartes de démonstration sont effacées après 7 jours.</p><a class="btn" href="/demo/?nom=">Créer une démo</a>') + '</div>'; return 'erreur'; }
+  } catch (e) {
+    err(e.message); const perdue = e.status === 404 && (card || !shop); // aussi quand elle est supprimée pendant que la page est ouverte
+    if (perdue) { card = undefined; if (c) memo.set('carte-' + id, ''); }
+    if (perdue || (!shop && e.status)) $('#vue').innerHTML = '<div style="display:grid;gap:20px"><h1>Carte introuvable</h1>' + (vrai ? '<p>Demandez au commerce de vous montrer son QR code, puis scannez-le.</p>' : '<p>Les cartes de démonstration sont effacées après 7 jours.</p><a class="btn" href="/demo/?nom=">Créer une démo</a>') + '</div>'; return 'erreur'; }
 }
 if (!vrai) awake();
 watch(load, vrai ? 5e3 : 2e3);

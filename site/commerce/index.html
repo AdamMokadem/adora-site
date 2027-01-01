@@ -74,15 +74,15 @@ function aller(v, { page: p = null, cur: c = null } = {}, remplacer = false) {
 }
 function montrer(v, p, c) {
   view = v; page = p; cur = c; note = ''; visee = 'tous'; fait = scanne = false; render(); scrollTo(0, 0);
-  // Les chiffres de ces écrans doivent être à jour, sans effacer un message commencé
-  if (v === 'clients' || v === 'message') charger().then(() => { if (view === v && !busy && !$('#m textarea')?.value && !$('#q')?.value && !$('#envoi')) render(); }, e => { if (e.status === 401) perdu(e); });
+  // Ces écrans doivent être à jour, sans effacer un message commencé. À la caisse, la première carte vient peut-être d'être prise.
+  if (v === 'clients' || v === 'message' || (v === 'caisse' && !Object.keys(moi.cards).length)) charger().then(() => { if (view === v && !busy && !$('#m textarea')?.value && !$('#q')?.value && !$('#envoi')) render(); }, e => { if (e.status === 401) perdu(e); });
 }
 addEventListener('popstate', e => { if (moi && e.state) montrer(e.state.v, e.state.p, e.state.c); });
 function render() {
   stop(); veille?.then(v => v?.release()); veille = null; clearTimeout(retourAuto); err(''); $('#enseigne').textContent = moi.shop.shop ?? '';
   document.querySelectorAll('.onglets button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === view));
   if (view === 'caisse') cur && moi.cards[cur] ? client() : scanner(); else ({ clients, qr: partager, message: ecrire, reglages: regler })[view]();
-  if (moi.off) $('#vue').insertAdjacentHTML('afterbegin', '<p class="suite">Ce compte est en pause : les tampons ne peuvent pas être ajoutés. <a href="/#contact">Contactez Adora</a>.</p>');
+  if (moi.off) $('#vue .pile').insertAdjacentHTML('afterbegin', '<p class="suite">Ce compte est en pause : les tampons ne peuvent pas être ajoutés. <a href="/#contact">Contactez Adora</a>.</p>');
 }
 
 // --- Installation sur l'écran d'accueil
