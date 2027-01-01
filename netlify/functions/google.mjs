@@ -25,6 +25,7 @@ async function add(url) {
 
 async function picture(url) {
   const q = url.searchParams, d = await read(q.get('id')), logo = q.get('t') === 'logo';
+  if (q.get('t') === 'banniere') return d.banniere ? new Response(Buffer.from(d.banniere.split(',')[1], 'base64'), { headers: { 'content-type': 'image/jpeg', 'cache-control': 'public, max-age=3600' } }) : new Response(null, { status: 404 });
   const n = Math.min(d.goal, Math.max(0, Math.trunc(Number(q.get('n'))) || 0));
   return new Response(logo ? png(mark(d), 660) : png(strip(d, n, 122), 1032), { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=3600' } });
 }

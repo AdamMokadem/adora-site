@@ -5,7 +5,7 @@ import { aRelancer, compter, corps, erreur, json, message, mois, passage, recomp
 import { Refus, cardOf, checkId, estCommerce, read, update } from '../lib/fiches.mjs';
 import * as google from '../lib/google.mjs';
 
-const pub = async (d, id) => ({ shop: d.shop, type: d.type, bg: d.bg, goal: d.goal, gift: d.gift, accueil: d.accueil || undefined, avis: d.avis || undefined, logo: d.logo && `/api/google/image?id=${id}&t=logo&v=${d.v}`, wallet: apple.ready(), google: await google.ready() });
+const pub = async (d, id) => ({ shop: d.shop, type: d.type, bg: d.bg, goal: d.goal, gift: d.gift, accueil: d.accueil || undefined, avis: d.avis || undefined, logo: d.logo && `/api/google/image?id=${id}&t=logo&v=${d.v}`, banniere: d.banniere ? `/api/google/image?id=${id}&t=banniere&v=${d.v}` : undefined, wallet: apple.ready(), google: await google.ready() });
 // Les jetons de notification des iPhone (dev) ne sortent jamais du serveur
 const face = ({ name, st, ev, vu, cree }) => ({ name, st, ev, vu, cree });
 // À qui écrire
@@ -15,6 +15,12 @@ const viser = (d, cible) => Object.fromEntries(Object.entries(d.cards).filter(([
 function image(v) {
   if (!v) return undefined;
   if (typeof v !== 'string' || v.length > 1.2e5 || !/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(v)) throw new Refus(400, 'Ce logo ne convient pas. Essayez une autre image.');
+  return v;
+}
+// Photo derrière les tampons, déjà recadrée et compressée par la page
+function banniere(v) {
+  if (!v) return undefined;
+  if (typeof v !== 'string' || v.length > 2.5e5 || !/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(v)) throw new Refus(400, 'Cette bannière ne convient pas. Essayez une autre image.');
   return v;
 }
 // Seulement une adresse de Google : le lien s'affiche sur la carte des clients
@@ -65,6 +71,7 @@ const patron = {
     if (d.accueil >= d.goal) d.accueil = d.goal - 1;
     // Absent : inchangé. Vide ou null : retiré.
     if ('logo' in b) d.logo = image(b.logo);
+    if ('banniere' in b) d.banniere = banniere(b.banniere);
     if ('lieu' in b) d.lieu = lieu;
     for (const card of Object.values(d.cards)) card.up = Date.now();
     return { m: null, pushed: d.cards };

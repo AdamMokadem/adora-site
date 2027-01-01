@@ -227,6 +227,17 @@ test('le logo et les réglages arrivent sur les cartes', async () => {
   assert.equal(calls[0].body.state, 'EXPIRED');
   assert.equal((await call(`/api/commerce?id=${id}&c=${c}`)).s, 404);
 });
+test('la bannière, posée par Adora, arrive sur la carte', async () => {
+  const { id, cookie } = await ouvrir(), banniere = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=';
+  for (const x of ['data:image/png;base64,iVBORw0KGgo', banniere + '"/><script>']) assert.equal((await adora(id, { ...carte, banniere: x })).s, 400);
+  await moi(cookie, { ...carte, banniere }); // le commerçant ne peut pas la poser
+  assert.equal((await moi(cookie)).shop.banniere, undefined);
+  assert.equal((await adora(id, { ...carte, banniere })).s, 200);
+  const { shop } = await moi(cookie), r = await real(srv.url + shop.banniere);
+  assert.deepEqual([r.status, r.headers.get('content-type')], [200, 'image/jpeg']);
+  await adora(id, { ...carte, banniere: '' });
+  assert.equal((await moi(cookie)).shop.banniere, undefined);
+});
 test('le nettoyage garde les vrais commerces et en fait une copie', async () => {
   const { id } = await ouvrir();
   await getStore('demo-appareils').set('tel/' + id + '.x', '1');

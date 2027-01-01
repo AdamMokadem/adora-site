@@ -21,7 +21,9 @@ async function authority(x509) {
 
 function images(d, st) {
   const out = {}, band = strip(d, st), logo = mark(d);
-  for (const [k, s] of [['', 1], ['@2x', 2], ['@3x', 3]]) Object.assign(out, { [`strip${k}.png`]: png(band, 375 * s), [`icon${k}.png`]: png(logo, 29 * s), [`logo${k}.png`]: png(logo, 36 * s) });
+  for (const [k, s] of [['', 1], ['@2x', 2], ['@3x', 3]]) Object.assign(out, { [`icon${k}.png`]: png(logo, 29 * s), [`logo${k}.png`]: png(logo, 36 * s), ...(!d.banniere && { [`strip${k}.png`]: png(band, 375 * s) }) });
+  // Avec une photo, une seule taille : trois PNG pèseraient plusieurs Mo à chaque mise à jour
+  if (d.banniere) out['strip@2x.png'] = png(band, 750);
   return out;
 }
 

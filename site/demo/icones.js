@@ -28,14 +28,15 @@ globalThis.accent = c => {
 };
 globalThis.dessin = (type, color, cut, x, y, size) => `<svg x="${x}" y="${y}" width="${size}" height="${size}" viewBox="0 0 24 24" color="${color}">${(ICONS[type] || ICONS.autre).replaceAll('var(--cut)', cut)}</svg>`;
 // La bande de tampons. Ceux à partir de `neuf` portent une classe, pour l'animation dans le navigateur.
-globalThis.bande = ({ type, bg, goal }, st, W = 375, H = 144, neuf = Infinity) => {
+// `banniere` : photo du commerce derrière les tampons ; les ronds vides deviennent blancs pour rester visibles
+globalThis.bande = ({ type, bg, goal, banniere }, st, W = 375, H = 144, neuf = Infinity) => {
   const cols = goal > 5 ? Math.ceil(goal / 2) : goal, rows = Math.ceil(goal / cols);
   const step = Math.min(62, (W - 28) / cols, (H - 16) / rows), r = step * .42, f = n => +n.toFixed(2);
   const ronds = Array.from({ length: goal }, (_, i) => {
     const row = Math.floor(i / cols), n = Math.min(cols, goal - row * cols);
     const x = W / 2 + (i % cols - (n - 1) / 2) * step, y = H / 2 + (row - (rows - 1) / 2) * step;
     const rond = more => `<circle cx="${f(x)}" cy="${f(y)}" r="${f(r)}" fill="${bg}"${more}/>`;
-    return i < st ? `<g${i >= neuf ? ' class="neuf"' : ''}>${rond('')}${dessin(type, ink(bg), bg, f(x - r * .56), f(y - r * .56), f(r * 1.12))}</g>` : rond(` fill-opacity=".12" stroke="${bg}" stroke-width="1.5"`);
+    return i < st ? `<g${i >= neuf ? ' class="neuf"' : ''}>${rond('')}${dessin(type, ink(bg), bg, f(x - r * .56), f(y - r * .56), f(r * 1.12))}</g>` : banniere ? `<circle cx="${f(x)}" cy="${f(y)}" r="${f(r)}" fill="#fff" fill-opacity=".82" stroke="${bg}" stroke-width="1.5"/>` : rond(` fill-opacity=".12" stroke="${bg}" stroke-width="1.5"`);
   }).join('');
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}"><rect width="${W}" height="${H}" fill="${accent(bg)}"/>${ronds}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}"><rect width="${W}" height="${H}" fill="${accent(bg)}"/>${banniere ? `<image href="${banniere}" width="${W}" height="${H}" preserveAspectRatio="xMidYMid slice"/>` : ''}${ronds}</svg>`;
 };

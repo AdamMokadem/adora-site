@@ -250,6 +250,13 @@ function cadrer({ k, g, t, lw, lh, fond, base }, couleur, taille, dx, dy) {
   x.drawImage(k, g, t, lw, lh, 80 - w / 2 + dx * .8, 80 - h / 2 + dy * .8, w, h);
   return o.toDataURL('image/png');
 }
+// Recadre une photo au format de la bande de tampons, au centre
+async function lireBanniere(f) {
+  const im = await createImageBitmap(f).catch(() => { throw new Error('Cette image ne s’ouvre pas. Essayez un JPG ou un PNG.'); }), o = document.createElement('canvas'), w = o.width = 900, h = o.height = 346, e = Math.max(w / im.width, h / im.height);
+  o.getContext('2d').drawImage(im, (w - im.width * e) / 2, (h - im.height * e) / 2, im.width * e, im.height * e);
+  const v = o.toDataURL('image/jpeg', .82);
+  return v.length > 2.5e5 ? o.toDataURL('image/jpeg', .55) : v;
+}
 // Propose les adresses de France pendant la saisie. `choisir` reçoit le lieu, ou null si l'adresse est gardée telle quelle.
 // Rend une fonction qui dit si l'adresse a changé sans être choisie.
 function adresses(champ, liste, choisir) {
@@ -294,7 +301,7 @@ const CADEAUX = { boulangerie: 'Une baguette offerte', restaurant: 'Un dessert o
 const contact = () => (moi.contact ?? '').match(/^(.*?)[\s,]*((?:\+|0)[\d .]{8,})?$/s).slice(1);
 const PAGES = {
   nom: { t: 'Nom et activité', neuf: 'Votre commerce', vu: s => `${s.shop}, ${s.type === 'autre' ? 'autre activité' : s.type}`, html: s => `<label>Nom du commerce<input name="shop" maxlength="28" required value="${esc(s.shop)}"></label>${activites(s.type)}` },
-  style: { t: 'Couleur et logo', neuf: 'Vos couleurs', vu: s => (s.logo ? 'Avec votre logo' : 'Sans logo'), html: s => `${nuancier(s.bg)}<div class="pile"><label class="fichier">${s.logo ? 'Changer le logo' : 'Ajouter votre logo'}<input id="logo" type="file" accept="image/*"></label><div id="cadre" class="pile" hidden><img alt="Logo dans le rond de la carte"><label>Taille<input type="range" id="taille" min="40" max="300" value="100"></label><label>Gauche ou droite<input type="range" id="dx" min="-100" max="100" value="0"></label><label>Haut ou bas<input type="range" id="dy" min="-100" max="100" value="0"></label></div><button type="button" class="lien" id="sanslogo">Retirer le logo</button><p class="petit">Le logo est facultatif. Sans lui, la carte montre le dessin de votre activité.</p></div>` },
+  style: { t: 'Couleur et logo', neuf: 'Vos couleurs', vu: s => (s.logo ? 'Avec votre logo' : 'Sans logo'), html: s => `${nuancier(s.bg)}<div class="pile"><label class="fichier">${s.logo ? 'Changer le logo' : 'Ajouter votre logo'}<input id="logo" type="file" accept="image/*"></label><div id="cadre" class="pile" hidden><img alt="Logo dans le rond de la carte"><label>Taille<input type="range" id="taille" min="40" max="300" value="100"></label><label>Gauche ou droite<input type="range" id="dx" min="-100" max="100" value="0"></label><label>Haut ou bas<input type="range" id="dy" min="-100" max="100" value="0"></label></div><button type="button" class="lien" id="sanslogo">Retirer le logo</button><label class="fichier">${s.banniere ? 'Changer la bannière' : 'Ajouter une bannière'}<input id="banniere" type="file" accept="image/*"></label><p class="petit">Une photo derrière les tampons, recadrée au centre. Une image large convient mieux.</p><button type="button" class="lien" id="sansbanniere">Retirer la bannière</button><p class="petit">Le logo est facultatif. Sans lui, la carte montre le dessin de votre activité.</p></div>` },
   cadeau: { t: 'Récompense', neuf: 'La récompense', vu: s => `${s.gift}, au bout de ${s.goal} tampons`, html: s => `<label>Ce que le client gagne<input name="gift" maxlength="40" value="${esc(s.gift)}" placeholder="${CADEAUX[s.type] ?? 'Un café offert'}" required></label><div class="pas"><label>Nombre de tampons<input name="goal" type="number" min="2" max="20" value="${s.goal}" inputmode="numeric" required></label><button type="button" data-pas="-1" aria-label="Un tampon de moins">−</button><button type="button" data-pas="1" aria-label="Un tampon de plus">+</button></div>` },
   adresse: { t: 'Adresse et téléphone', neuf: 'Où vous trouver', vu: () => contact()[0], html: () => `<div class="adresse"><label>Adresse du commerce<input name="adresse" maxlength="95" autocomplete="off" required role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="lieux" aria-describedby="position" placeholder="12 rue des Halles" value="${esc(contact()[0])}"></label><ul id="lieux" role="listbox" aria-label="Adresses proposées" hidden></ul></div><p class="petit" id="position" role="status">${moi.lieu ? 'La carte se propose sur l’écran verrouillé des iPhone près de cette adresse.' : 'Écrivez l’adresse, puis choisissez-la dans la liste. La carte se proposera sur l’écran verrouillé des iPhone à proximité.'}</p><label>Téléphone du commerce<input name="tel" type="tel" maxlength="20" autocomplete="tel" required aria-describedby="dos" value="${esc(contact()[1])}"></label><p class="petit" id="dos">L’adresse et le téléphone s’affichent au dos de la carte.</p>` },
 };
@@ -338,20 +345,22 @@ const offerts = n => `<fieldset class="choix trois"><legend>Tampons offerts au d
 function modifier(p) {
   const neuf = !moi.shop.goal, i = ETAPES.indexOf(p), dernier = i === ETAPES.length - 1;
   if (!neuf) brouillon = {};
-  const s = carte(); let lieu, source, logo; // logo et lieu : undefined = inchangé, '' ou null = retiré
+  const s = carte(); let lieu, source, logo, banniere; // logo, bannière et lieu : undefined = inchangé, '' ou null = retiré
   vue(`${neuf ? `<div class="avance" role="img" aria-label="Étape ${i + 1} sur ${ETAPES.length}">${ETAPES.map((_, n) => `<i${n <= i ? ' class="ok"' : ''}></i>`).join('')}</div>` : retour}<h1>${neuf ? PAGES[p].neuf : PAGES[p].t}</h1>${p === 'adresse' ? '' : '<div id="apercu"></div>'}<form id="f" class="pile">${PAGES[p].html(s)}${neuf && p === 'cadeau' ? offerts(brouillon.accueil ?? 2) : ''}<button class="go">${!neuf ? 'Enregistrer' : dernier ? 'Créer la carte' : 'Continuer'}</button>${neuf && i ? `<button type="button" data-page="${ETAPES[i - 1]}">Retour</button>` : ''}</form>`);
-  const f = $('#f'), lire = () => { const b = Object.fromEntries(new FormData(f)); if (b.goal) b.goal = +b.goal; if (b.accueil) b.accueil = Math.min(+b.accueil, b.goal - 1); if (logo !== undefined) b.logo = logo; return b; };
+  const f = $('#f'), lire = () => { const b = Object.fromEntries(new FormData(f)); if (b.goal) b.goal = +b.goal; if (b.accueil) b.accueil = Math.min(+b.accueil, b.goal - 1); if (logo !== undefined) b.logo = logo; if (banniere !== undefined) b.banniere = banniere; return b; };
   const dessiner = () => {
     if (!$('#apercu')) return;
     const b = { ...s, ...lire() }; $('#apercu').innerHTML = pass({ ...b, goal: Math.min(20, Math.max(2, Math.round(b.goal) || 10)), shop: b.shop || 'Votre commerce', gift: b.gift || 'Votre récompense' }, b.accueil ?? 3, '', undefined, 104);
     if ($('#passages')) $('#passages').textContent = b.goal >= 2 && b.goal <= 20 ? `Le client gagne après ${pl(b.goal - b.accueil, 'passage')}.${b.accueil ? ' Une carte déjà commencée donne envie de la finir.' : ''}` : '';
-    if ($('#sanslogo')) $('#sanslogo').hidden = !b.logo;
+    if ($('#sanslogo')) { $('#sanslogo').hidden = !b.logo; $('#sansbanniere').hidden = !b.banniere; }
   };
   const recadrer = () => { if (source) logo = $('#cadre img').src = cadrer(source, f.bg.value, +$('#taille').value, +$('#dx').value, +$('#dy').value); };
   f.oninput = e => { if (['taille', 'dx', 'dy', 'bg'].includes(e.target.id || e.target.name)) recadrer(); dessiner(); }; dessiner();
   if (p === 'style') {
     $('#logo').onchange = async e => { try { if (e.target.files[0]) { source = await lireLogo(e.target.files[0]); $('#taille').value = 100; $('#dx').value = $('#dy').value = 0; $('#cadre').hidden = false; recadrer(); } err(''); } catch (x) { err(x.message); } e.target.value = ''; dessiner(); };
     $('#sanslogo').onclick = () => { logo = ''; source = undefined; $('#cadre').hidden = true; dessiner(); };
+    $('#banniere').onchange = async e => { try { if (e.target.files[0]) banniere = await lireBanniere(e.target.files[0]); err(''); } catch (x) { err(x.message); } e.target.value = ''; dessiner(); };
+    $('#sansbanniere').onclick = () => { banniere = ''; dessiner(); };
   }
   const aChoisir = p === 'adresse' && adresses(f.adresse, $('#lieux'), l => { lieu = l; });
   envoyer(f, async () => {
@@ -359,7 +368,7 @@ function modifier(p) {
     const { adresse, tel, ...b } = lire(); brouillon = { ...brouillon, ...b };
     if (neuf && !dernier) return aller('reglages', { page: ETAPES[i + 1] });
     const { shop, type, bg, goal, gift } = carte();
-    await api({ a: 'reglages', shop, type, bg, goal, gift, contact: adresse ? adresse.trim() + '\n' + tel.trim() : moi.contact, ...(brouillon.logo !== undefined && { logo: brouillon.logo }), ...(lieu !== undefined && { lieu }) });
+    await api({ a: 'reglages', shop, type, bg, goal, gift, contact: adresse ? adresse.trim() + '\n' + tel.trim() : moi.contact, ...(brouillon.logo !== undefined && { logo: brouillon.logo }), ...(brouillon.banniere !== undefined && { banniere: brouillon.banniere }), ...(lieu !== undefined && { lieu }) });
     if (neuf && brouillon.accueil) await api({ a: 'fideliser', accueil: brouillon.accueil });
     brouillon = {};
     if (neuf) { await ouvrir(); if (gere) $('#vue h1').insertAdjacentHTML('afterend', '<p class="reussi" role="status">Carte créée. Envoyez au commerce son lien d’accès depuis la gestion.</p>'); return; }
