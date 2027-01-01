@@ -158,13 +158,15 @@ function clients() {
 }
 // Les mêmes groupes que dans Message (CIBLES), pour voir qui ils sont avant de leur écrire
 const TRIS = { tous: 'Tous', absents: 'Absents', prets: 'Récompense' };
+const sansAccent = t => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const nommes = (k, q) => groupe(k).filter(([, c]) => sansAccent(c.name).includes(sansAccent(q)));
 const groupe = k => Object.entries(moi.cards).filter(([, c]) => k === 'tous' || (k === 'absents' ? c.absent : c.st >= moi.shop.goal));
 function liste() {
   if (!groupe(tri).length) tri = 'tous';
   document.querySelectorAll('[data-tri]').forEach(b => { b.setAttribute('aria-pressed', b.dataset.tri === tri); b.disabled = !groupe(b.dataset.tri).length; });
   $('#ecrire').innerHTML = tri === 'tous' ? '' : `<p>${CIBLES[tri]} : ${pl(groupe(tri).length, 'client')}.</p>${patron() ? `<button data-ecrire="${tri}">Écrire à ${groupe(tri).length > 1 ? 'ces clients' : 'ce client'}</button>` : ''}`;
-  const q = $('#q').value.trim().toLowerCase(), tous = groupe(tri).filter(([, c]) => c.name.toLowerCase().includes(q)).sort(([, a], [, b]) => (b.vu ?? 0) - (a.vu ?? 0));
-  $('#liste').innerHTML = tous.slice(0, 30).map(([c, x]) => `<button class="rang" data-client="${esc(c)}"><span><b>${esc(x.name)}</b><br>${x.vu ? 'Vu le ' + quand(x.vu) : 'Pas encore de tampon'}</span><span class="etat${x.st >= moi.shop.goal ? ' pret' : ''}">${x.st >= moi.shop.goal ? 'Récompense' : `${x.st}/${moi.shop.goal}`}</span></button>`).join('') + (tous.length > 30 ? `<p class="petit">${tous.length - 30} autres. Précisez le prénom.</p>` : '') || '<p>Aucun client de ce nom.</p>';
+  const q = $('#q').value.trim(), tous = nommes(tri, q).sort(([, a], [, b]) => (b.vu ?? 0) - (a.vu ?? 0));
+  $('#liste').innerHTML = tous.slice(0, 30).map(([c, x]) => `<button class="rang" data-client="${esc(c)}"><span><b>${esc(x.name)}</b><br>${x.vu ? 'Vu le ' + quand(x.vu) : 'Pas encore de tampon'}</span><span class="etat${x.st >= moi.shop.goal ? ' pret' : ''}">${x.st >= moi.shop.goal ? 'Récompense' : `${x.st}/${moi.shop.goal}`}</span></button>`).join('') + (tous.length > 30 ? `<p class="petit">${tous.length - 30} autres. Précisez le prénom.</p>` : '') || `<p>Aucun client « ${esc(q)} »${tri === 'tous' ? '' : ' dans ce groupe'}.</p>${tri !== 'tous' && nommes('tous', q).length ? '<button data-tri="tous">Chercher dans tous les clients</button>' : '<button data-effacer>Effacer la recherche</button>'}`;
 }
 
 // --- QR code
@@ -364,6 +366,7 @@ document.addEventListener('click', e => {
   const { v, page: p, pas, client: k, act: a, retirer } = b.dataset, c = cur;
   if (v) aller(v);
   if (b.dataset.tri) { tri = b.dataset.tri; liste(); }
+  if ('effacer' in b.dataset) { $('#q').value = ''; liste(); $('#q').focus(); }
   if (b.dataset.ecrire) aller('message', { page: b.dataset.ecrire });
   if (p !== undefined) aller('reglages', { page: p || null });
   if (pas) { const i = $('[name=goal]'); i.value = Math.min(20, Math.max(2, (+i.value || 10) + +pas)); i.dispatchEvent(new Event('input', { bubbles: true })); }
